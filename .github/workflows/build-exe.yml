@@ -13,7 +13,14 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q tests
-      - run: pyinstaller --noconfirm --onefile --windowed --name RadyolinkKapsama --add-data "data\radyolink_urunler.db;data" --collect-data tkintermapview main.py
+      - run: python tools/fetch_cesium.py
+      - run: pyinstaller --noconfirm --onefile --windowed --name RadyolinkKapsama --add-data "data\radyolink_urunler.db;data" --add-data "web;web" --collect-all webview main.py
+      - name: Paketleme testi
+        shell: pwsh
+        run: |
+          Start-Process -FilePath dist\RadyolinkKapsama.exe -ArgumentList "--selftest","selftest.txt" -Wait
+          Get-Content selftest.txt
+          if (-not (Select-String -Path selftest.txt -Pattern "^OK$" -Quiet)) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: RadyolinkKapsama-exe

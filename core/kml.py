@@ -1,4 +1,4 @@
-"""Google Earth icin KML disa aktarma (link hatti + kapsama hucreleri)."""
+"""Google Earth icin KML disa aktarma (coklu link hatti + kapsama hucreleri)."""
 from __future__ import annotations
 
 from xml.sax.saxutils import escape
@@ -7,20 +7,7 @@ import numpy as np
 
 from .rf import destination
 
-# KML renk bicimi aabbggrr
-COL_GOOD = "7f00c000"
-COL_MARG = "7f00d0ff"
-COL_BAD = "7f0000ff"
-
-
-def _cls(m, req):
-    if np.isnan(m):
-        return None
-    if m >= req:
-        return "good"
-    if m >= 0:
-        return "marg"
-    return "bad"
+STYLE_OF = {"IYI": "good", "MARJINAL": "marg"}
 
 
 def _header(name):
@@ -28,45 +15,74 @@ def _header(name):
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
         f"<name>{escape(name)}</name>"
-        f'<Style id="good"><LineStyle><color>ff00c000</color><width>3</width></LineStyle><PolyStyle><color>{COL_GOOD}</color><outline>0</outline></PolyStyle></Style>'
-        f'<Style id="marg"><LineStyle><color>ff00d0ff</color><width>3</width></LineStyle><PolyStyle><color>{COL_MARG}</color><outline>0</outline></PolyStyle></Style>'
-        f'<Style id="bad"><LineStyle><color>ff0000ff</color><width>3</width></LineStyle><PolyStyle><color>{COL_BAD}</color><outline>0</outline></PolyStyle></Style>'
+        '<Style id="good"><LineStyle><color>ff00c000</color><width>3</width></LineStyle><PolyStyle><color>7f00c000</color><outline>0</outline></PolyStyle></Style>'
+        '<Style id="marg"><LineStyle><color>ff00d0ff</color><width>3</width></LineStyle><PolyStyle><color>7f00d0ff</color><outline>0</outline></PolyStyle></Style>'
+        '<Style id="bad"><LineStyle><color>ff0000ff</color><width>3</width></LineStyle><PolyStyle><color>7f0000ff</color><outline>0</outline></PolyStyle></Style>'
     )
 
 
-def link_kml(tx, rx, h_tx, h_rx, status, desc, name="Radyolink"):
-    st = {"IYI": "good", "MARJINAL": "marg"}.get(status, "bad")
-    return (_header(name)
-            + f"<Placemark><name>Verici</name><Point><coordinates>{tx[1]},{tx[0]},{h_tx}</coordinates></Point></Placemark>"
-            + f"<Placemark><name>Alici</name><Point><coordinates>{rx[1]},{rx[0]},{h_rx}</coordinates></Point></Placemark>"
-            + f"<Placemark><name>Link ({status})</name><description>{escape(desc)}</description>"
-            + f"<styleUrl>#{st}</styleUrl><LineString><altitudeMode>relativeToGround</altitudeMode>"
-            + f"<coordinates>{tx[1]},{tx[0]},{h_tx} {rx[1]},{rx[0]},{h_rx}</coordinates></LineString></Placemark>"
-            + "</Document></kml>")
+def _link_folder(res, link):
+    tx, rx = link["tx"], link["rx"]
+    st = STYLE_OF.get(res["status"], "bad")
+    desc = (f"Mesafe {res['distance_km']:.2f} km, RSL {res['rsl_dbm']:.1f} dBm, "
+            f"fade marji {res['fade_margin_db']:.1f} dB, LOS {'acik' if res['los_clear'] else 'kapali'}")
+    name = escape(res.get("ad") or "Link")
+    return (f"<Folder><name>{name}</name>"
+            f"<Placemark><name>{name} - Verici</name><Point><coordinates>{tx['lon']},{tx['lat']},0</coordinates></Point></Placemark>"
+            f"<Placemark><name>{name} - Alici</name><Point><coordinates>{rx['lon']},{rx['lat']},0</coordinates></Point></Placemark>"
+            f"<Placemark><name>{name} ({res['status']})</name><description>{escape(desc)}</description>"
+            f"<styleUrl>#{st}</styleUrl><LineString><altitudeMode>absolute</altitudeMode>"
+            f"<coordinates>{tx['lon']},{tx['lat']},{res['tx_abs']:.1f} {rx['lon']},{rx['lat']},{res['rx_abs']:.1f}</coordinates>"
+            f"</LineString></Placemark></Folder>")
 
 
-def coverage_kml(cov, req_fm, name="Kapsama"):
-    parts = [_header(name),
-             f"<Placemark><name>Verici</name><Point><coordinates>{cov.tx[1]},{cov.tx[0]},0</coordinates></Point></Placemark>"]
+def links_kml(results, name="Radyolink linkleri"):
+    """results: [(link_dict, analiz_sonucu)] veya analiz sonuclari (link 'link' anahtarinda)."""
+    parts = [_header(name)]
+    for item in results:
+        link, res = item if isinstance(item, tuple) else (item["_link"], item)
+        parts.append(_link_folder(res, link))
+    parts.append("</Document></kml>")
+    return "".join(parts)
+
+
+def _coverage_folder(cov, req_fm, name):
+    parts = [f"<Folder><name>{escape(name)} - kapsama</name>"]
     n_az = len(cov.azimuths)
     half = 180.0 / n_az
-    r_edges = np.concatenate([[0.0], (cov.ranges_m[:-1] + cov.ranges_m[1:]) / 2, [cov.ranges_m[-1]]])
+    r = cov.ranges_m
+    edges = np.concatenate([[0.0], (r[:-1] + r[1:]) / 2, [r[-1]]])
     for i, az in enumerate(cov.azimuths):
-        for j in range(len(cov.ranges_m)):
-            c = _cls(cov.margin_db[i, j], req_fm)
-            if c is None:
+        for j in range(len(r)):
+            m = cov.margin_db[i, j]
+            if np.isnan(m):
                 continue
-            r0, r1 = r_edges[j], r_edges[j + 1]
-            ring = [destination(cov.tx[0], cov.tx[1], az - half, r0),
-                    destination(cov.tx[0], cov.tx[1], az - half, r1),
-                    destination(cov.tx[0], cov.tx[1], az + half, r1),
-                    destination(cov.tx[0], cov.tx[1], az + half, r0)]
+            c = "good" if m >= req_fm else ("marg" if m >= 0 else "bad")
+            ring = [destination(cov.tx[0], cov.tx[1], az - half, edges[j]),
+                    destination(cov.tx[0], cov.tx[1], az - half, edges[j + 1]),
+                    destination(cov.tx[0], cov.tx[1], az + half, edges[j + 1]),
+                    destination(cov.tx[0], cov.tx[1], az + half, edges[j])]
             ring.append(ring[0])
             coords = " ".join(f"{lo:.6f},{la:.6f},0" for la, lo in ring)
             parts.append(
                 f"<Placemark><styleUrl>#{c}</styleUrl><description>az {az:.1f} deg, "
-                f"{cov.ranges_m[j] / 1000:.2f} km, marj {cov.margin_db[i, j]:.1f} dB</description>"
+                f"{r[j] / 1000:.2f} km, marj {m:.1f} dB</description>"
                 f"<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>{coords}"
                 f"</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>")
+    parts.append("</Folder>")
+    return "".join(parts)
+
+
+def coverage_kml(cov, req_fm, name="Kapsama"):
+    return _header(name) + _coverage_folder(cov, req_fm, name) + "</Document></kml>"
+
+
+def coverage_kml_multi(link_results, covs, name="Radyolink analizi"):
+    parts = [_header(name)]
+    for item in link_results:
+        link, res = item if isinstance(item, tuple) else (item["_link"], item)
+        parts.append(_link_folder(res, link))
+    for cov, req, nm in covs:
+        parts.append(_coverage_folder(cov, req, nm or "Link"))
     parts.append("</Document></kml>")
     return "".join(parts)

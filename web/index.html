@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Radyolink Kapsama Analizi</title>
+<script>window.CESIUM_BASE_URL = "cesium/";</script>
+<script src="cesium/Cesium.js"></script>
+<link rel="stylesheet" href="cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="topbar">
+  <strong>Radyolink Kapsama</strong>
+  <div class="seg" id="modeSeg">
+    <button data-mode="3d" class="on">3D</button>
+    <button data-mode="2d">2D</button>
+  </div>
+  <label>Yükseklik katmanı
+    <select id="elevLayer">
+      <option value="none">Yok (yalnızca uydu)</option>
+      <option value="contour">Kontur çizgileri</option>
+      <option value="ramp">Renkli yükseklik</option>
+      <option value="both">Renk + kontur</option>
+    </select>
+  </label>
+  <label>Kontur aralığı (m) <input id="contourStep" type="number" value="50" min="5" step="5" style="width:60px"></label>
+  <label><input id="exaggerate" type="checkbox"> Rölyef ×2</label>
+  <span class="spacer"></span>
+  <button id="btnAnalyzeAll">Tümünü analiz et</button>
+  <button id="btnOpen">Proje aç</button>
+  <button id="btnSave">Proje kaydet</button>
+  <button id="btnKml">Google Earth (KML)</button>
+  <button id="btnSettings">Ayarlar</button>
+</header>
+
+<main>
+  <aside id="side">
+    <section>
+      <div class="row"><h3>Linkler</h3><span class="spacer"></span><button id="btnNewLink">+ Yeni link</button></div>
+      <ul id="linkList"></ul>
+    </section>
+    <section id="editor" class="hidden">
+      <div class="row"><input id="lnName" placeholder="Link adı"><input id="lnColor" type="color" value="#ffcc00"></div>
+      <h4>Ürün</h4>
+      <div class="row">
+        <select id="lnClass"><option value="">Tümü</option><option>350M</option><option>2.5G</option></select>
+        <select id="lnProduct" class="grow"></select>
+        <button id="btnInfo" title="Ürün bilgisi">i</button>
+      </div>
+      <div class="row">
+        <select id="lnOption" class="grow"></select>
+        <button id="btnOptNew" title="Yeni seçenek">+</button>
+        <button id="btnOptEdit" title="Seçeneği düzenle / kopyala">✎</button>
+      </div>
+      <div id="optNote" class="note"></div>
+      <h4>Radyo parametreleri</h4>
+      <div id="paramGrid" class="grid2"></div>
+      <h4>Konumlar</h4>
+      <div class="pt">
+        <span class="sym" id="symTx"></span><b>Verici</b>
+        <input id="txLat" placeholder="enlem"><input id="txLon" placeholder="boylam">
+        <button id="btnPlaceTx" title="Haritada tıklayarak yerleştir">Yerleştir</button>
+      </div>
+      <div class="pt">
+        <span class="sym" id="symRx"></span><b>Alıcı</b>
+        <input id="rxLat" placeholder="enlem"><input id="rxLon" placeholder="boylam">
+        <button id="btnPlaceRx">Yerleştir</button>
+      </div>
+      <div class="note">Sembolleri haritada sürükleyerek de taşıyabilirsiniz.</div>
+      <div class="row"><button id="btnAnalyze" class="primary grow">Link analizi</button><button id="btnFly">Göster</button></div>
+      <h4>Kapsama (vericiden)</h4>
+      <div class="row small">
+        <label>Yarıçap km <input id="covR" value="20" size="4"></label>
+        <label>Azimut <input id="covAz" value="72" size="3"></label>
+        <label>Örnek <input id="covN" value="100" size="3"></label>
+      </div>
+      <div class="row"><button id="btnCov" class="grow">Kapsama analizi</button><button id="btnCovStop">Durdur</button><button id="btnCovClear">Temizle</button></div>
+      <progress id="covProg" max="1" value="0"></progress>
+      <div class="row"><span class="spacer"></span><button id="btnDelLink" class="danger">Linki sil</button></div>
+    </section>
+  </aside>
+
+  <section id="center">
+    <div id="map"></div>
+    <div id="legend">
+      <div><i style="background:#16c60c"></i> İyi (≥ gerekli marj)</div>
+      <div><i style="background:#ffb900"></i> Marjinal (0 … gerekli)</div>
+      <div><i style="background:#e81123"></i> Kapsama yok</div>
+    </div>
+    <div id="placeHint" class="hidden"></div>
+    <div id="bottom">
+      <div id="profileWrap"><svg id="profile"></svg></div>
+      <pre id="result">Bir link seçip "Link analizi"ne basın.</pre>
+    </div>
+  </section>
+</main>
+<footer id="status"><span id="stCursor">İmleç: -</span><span id="stDem"></span><span class="spacer"></span><span id="stMsg"></span></footer>
+
+<dialog id="dlgSettings">
+  <form method="dialog">
+    <h3>Ayarlar</h3>
+    <div class="grid2 wide">
+      <label>Google API anahtarı</label><input id="sKey" type="password" autocomplete="off">
+      <label>Uydu görüntüsü</label>
+      <select id="sImagery"><option value="esri">Esri World Imagery (anahtarsız)</option><option value="google">Google uydu (Map Tiles API)</option></select>
+      <label>Harita arazisi (3D)</label>
+      <select id="sTerrain">
+        <option value="none">Yok (düz küre)</option>
+        <option value="google3d">Google Fotogerçekçi 3D (Google Earth verisi)</option>
+        <option value="ion">Cesium World Terrain (ion token)</option>
+        <option value="local">Yerel SRTM .hgt (çevrimdışı)</option>
+      </select>
+      <label>Cesium ion token</label><input id="sIon" type="password" autocomplete="off">
+      <label>Analiz yükseklik verisi</label>
+      <select id="sElev">
+        <option value="opentopodata:srtm30m">OpenTopoData SRTM 30 m</option>
+        <option value="opentopodata:srtm90m">OpenTopoData SRTM 90 m</option>
+        <option value="opentopodata:aster30m">OpenTopoData ASTER 30 m</option>
+        <option value="opentopodata:eudem25m">OpenTopoData EU-DEM 25 m</option>
+        <option value="google">Google Elevation API</option>
+        <option value="local_hgt">Yerel SRTM .hgt klasörü</option>
+      </select>
+      <label>OpenTopoData adresi</label><input id="sOtd">
+      <label>Yerel DEM klasörü</label><div class="row"><input id="sDem" class="grow"><button type="button" id="sDemPick">…</button></div>
+      <label>Ürün veritabanı</label><div class="row"><input id="sDb" class="grow"><button type="button" id="sDbPick">…</button></div>
+    </div>
+    <p class="note">Google: uydu karoları yalnızca resmi Map Tiles API ile, 3D için Photorealistic 3D Tiles kullanılır; ikisi de aynı anahtarla, Google Cloud'da ilgili API'ler açık olmalı ve ücretlidir. Google Elevation verisi Google haritası dışında gösterilmemeli ve kalıcı saklanmamalıdır. Kontur/renk katmanı küre arazisinde çalışır (Google 3D modelinde çalışmaz). Anahtarlar yalnızca bu bilgisayarda %APPDATA%\RadyolinkKapsama\settings.json içinde saklanır.</p>
+    <div class="row"><span class="spacer"></span><button value="cancel">İptal</button><button id="sSave" value="ok" class="primary">Kaydet</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgOption">
+  <form method="dialog">
+    <h3 id="optTitle">Ürün seçeneği</h3>
+    <div class="grid2 wide" id="optGrid"></div>
+    <div class="row"><button type="button" id="optDelete" class="danger">Sil</button><span class="spacer"></span><button value="cancel">İptal</button><button id="optSave" value="ok" class="primary">Kaydet</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgInfo"><form method="dialog"><h3 id="infoTitle"></h3><table id="infoTable"></table><div class="row"><span class="spacer"></span><button value="ok">Kapat</button></div></form></dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

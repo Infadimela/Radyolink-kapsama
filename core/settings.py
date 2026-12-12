@@ -15,10 +15,11 @@ DEFAULTS = {
     "elevation_source": "opentopodata:srtm30m",  # google | opentopodata:<dataset> | local_hgt
     "opentopodata_url": "https://api.opentopodata.org/v1",
     "local_dem_folder": "",
-    "basemap": "osm",  # osm | google_satellite | google_roadmap | google_terrain | esri_satellite
+    "imagery": "esri",  # esri | google  (yalnizca uydu goruntusu)
+    "terrain": "none",  # none | google3d | ion | local
+    "ion_token": "",
     "db_path": "",
     "map_center": [39.92, 32.85],
-    "map_zoom": 9,
 }
 
 

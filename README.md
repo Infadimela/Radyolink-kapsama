@@ -1,19 +1,34 @@
-# Radyolink Kapsama Analizi (Windows masaüstü, v0.1 iskelet)
+# Radyolink Kapsama Analizi (Windows masaüstü, v0.2)
 
 Verici/alıcı koordinatlarına göre radyolink hattının **arazi profili, görüş hattı (LOS), 1. Fresnel bölgesi,
-kırınım kaybı ve link bütçesini** hesaplar; verici çevresinde **kapsama haritası** üretir. Radyo parametrelerini
-`radyolink_urunler.db` ürün veritabanından çeker. Sonuçları haritada gösterir ve Google Earth için KML verir.
+kırınım kaybı ve link bütçesini** hesaplar; verici çevresinde **kapsama haritası** üretir. Harita yalnızca
+**uydu görüntüsü** kullanır, **3D ve 2D** görünüm arasında geçilir, haritada **verici ve alıcı sembolleri**
+vardır. Aynı projede **birden çok link**, her linkte farklı **ürün** ve ürünün **seçenekleri** (bant, güç/modülasyon
+varyantı, kullanıcı tanımlı konfigürasyon) kullanılabilir. Sonuçlar Google Earth için KML olarak dışa aktarılır.
 
 ## Tasarım özeti
 
 | Katman | Seçim | Neden |
 |---|---|---|
-| Dil / paketleme | Python 3.12 + PyInstaller `--onefile` | Tek `.exe`, kod okunabilir, hesap kütüphaneleri hazır |
-| Arayüz | Tkinter + `tkintermapview` + Matplotlib | Ek çalışma zamanı gerektirmez, exe küçük kalır |
-| Harita (raster) | OSM, Esri uydu, **Google Map Tiles API** (uydu/yol/arazi) | Google karoları yalnızca resmi API ile |
-| Yükseklik | **Google Elevation API**, OpenTopoData (SRTM 30/90 m, ASTER, EU-DEM), yerel SRTM `.hgt` | Google yoksa ya da çevrimdışıysa açık veri |
-| Google Earth | KML dışa aktarma (link hattı + kapsama hücreleri) | Earth'ün masaüstü API'si yok, KML resmi yol |
-| Veri | SQLite `urunler` tablosu, `v_350m` / `v_2500m` görünümleri | Ürün veritabanı thread'inin şeması |
+| Dil / paketleme | Python 3.12 + PyInstaller `--onefile` | Tek `.exe`, kod okunabilir |
+| Pencere | pywebview (Windows'ta Edge WebView2) | Modern web haritası masaüstü penceresinde |
+| Harita | **CesiumJS** (exe içine gömülü, Apache-2.0) | 3D küre + 2D harita, arazi, 3D Tiles |
+| Uydu görüntüsü | **Google uydu (Map Tiles API)** veya Esri World Imagery | Yalnızca uydu; Google resmi API ile |
+| Harita arazisi (3D) | **Google Fotogerçekçi 3D Tiles** (Google Earth verisi), Cesium World Terrain, **yerel SRTM .hgt** (çevrimdışı) | Arazi rölyefi ve imleçte yükseklik |
+| Analiz yüksekliği | Google Elevation API, OpenTopoData (SRTM/ASTER/EU-DEM), yerel SRTM `.hgt` | Profil ve kapsama hesabı |
+| Yükseklik katmanı | Kontur çizgileri, renkli yükseklik, ikisi birden; rölyef ×2 | Harita üzerinde yükseklik |
+| Ürün verisi | SQLite `urunler` + kullanıcı seçenekleri (`%APPDATA%\RadyolinkKapsama\kullanici.db`) | Ürün DB salt okunur kalır |
+
+### Arayüz
+- **Linkler** listesi: "+ Yeni link" → vericiyi sonra alıcıyı haritaya tıklayarak yerleştirin. Semboller sürüklenebilir;
+  sürükleyince analiz otomatik yenilenir. Her linkin adı ve rengi ayrı.
+- **Ürün**: sınıf filtresi (Tümü / 350M / 2.5G), ürün, **seçenek**. Seçenekler DB metninden otomatik çıkarılır
+  (ör. L3Harris: 47x/50x bant × OU/RP güç; Siklu: 71-76/81-86 GHz × BPSK/128QAM güç-hassasiyet çiftleri).
+  "+" yeni kullanıcı seçeneği ekler, "✎" düzenler veya kopyalar. Kaynakta olmayan alanlar kırmızı çerçeveyle elle istenir.
+- **Üst çubuk**: 3D/2D, yükseklik katmanı, kontur aralığı, rölyef ×2, tümünü analiz et, proje aç/kaydet (JSON), KML, ayarlar.
+- **Alt panel**: arazi profili (eğrilik dahil arazi, LOS, 1. Fresnel, %60 F1, en kritik nokta) ve link bütçesi.
+- **Durum çubuğu**: imleçteki koordinat ve harita yüksekliği; tıklanan noktanın analiz DEM'inden yüksekliği.
+- Proje her değişiklikte `%APPDATA%\RadyolinkKapsama\autosave.json` dosyasına kaydedilir, açılışta geri yüklenir.
 
 ### Hesap yöntemi (`core/rf.py`)
 - Serbest uzay kaybı ITU-R P.525: `FSPL = 92.45 + 20log f[GHz] + 20log d[km]`
@@ -23,7 +38,7 @@ kırınım kaybı ve link bütçesini** hesaplar; verici çevresinde **kapsama h
 - Link bütçesi: `RSL = Ptx + Gtx + Grx − FSPL − kırınım − ek kayıp`; `fade marjı = RSL − hassasiyet`
 - Durum: İYİ (marj ≥ gerekli), MARJİNAL (0 … gerekli), YOK (< 0)
 - Kapsama (`core/coverage.py`): N azimut × M örnek radyal profil; her noktada alıcı varsayılıp marj hesaplanır.
-  Haritada vericiden kesintisiz İYİ (yeşil) ve MARJİNAL (turuncu) sınırları çizilir; tüm hücreler KML'de.
+  Hücreler haritada yeşil / sarı / kırmızı renklenir ve KML ile Google Earth'e aktarılır.
 
 Henüz yok (sonraki adımlar): yağmur zayıflaması ITU-R P.838/P.530 ile otomatik kullanılabilirlik (%99.99x),
 gaz zayıflaması P.676, bitki örtüsü/bina katmanı, çoklu röle/zincir analizi, kapasite-modülasyon eşlemesi
@@ -50,12 +65,22 @@ Kaynakta olmayan değer boş kalır, uydurulmaz; uygulama hangi alanların elle 
 API anahtarı koda gömülmez. **Dosya > Ayarlar**'dan girilir ve `%APPDATA%\RadyolinkKapsama\settings.json`
 içinde saklanır.
 
+## Google Earth verisiyle 3D kurulum
+1. Google Cloud Console'da bir proje açın, faturalandırmayı etkinleştirin.
+2. **Map Tiles API** (uydu 2D karolar ve Photorealistic 3D Tiles) ve gerekirse **Elevation API**'yi açın.
+3. Bir API anahtarı oluşturun, yalnızca bu iki API ile sınırlayın.
+4. Uygulamada Ayarlar: anahtarı girin, *Uydu görüntüsü = Google uydu*, *Harita arazisi = Google Fotogerçekçi 3D*.
+Kontur/renk katmanı küre arazisinde çalışır; Google 3D modelinde görünmez, bunun için 2D'ye geçin ya da
+*Cesium World Terrain* / *Yerel SRTM* arazisini seçin. Tamamen çevrimdışı kullanım: SRTM `.hgt` karolarını
+(ör. N39E032.hgt) bir klasöre koyun, hem harita arazisi hem analiz için *Yerel SRTM* seçin (uydu görüntüsü yine internet ister).
+
 ## Kullanım
-1. Dosya > Ayarlar: yükseklik kaynağı, altlık harita, (gerekirse) Google API anahtarı, ürün DB yolu.
-2. Sınıf (Tümü / 350M / 2.5G) ve ürün seçin; parametreler dolar, eksikleri elle girin.
-3. Koordinatları yazın veya haritada **sağ tık > Verici/Alıcı buraya**.
-4. **Link analizi**: profil sekmesinde arazi, LOS, F1 ve %60 F1; solda RSL ve fade marjı.
-5. **Kapsama analizi**: yarıçap, azimut sayısı, radyal başına örnek. Sonra Dosya > Kapsama KML ile Google Earth'te açın.
+1. Ayarlar: uydu kaynağı, harita arazisi, analiz yükseklik kaynağı, anahtarlar, ürün DB yolu.
+2. "+ Yeni link" → haritada verici ve alıcı noktalarına tıklayın.
+3. Ürün ve seçenek seçin; eksik (kırmızı) parametreleri girin.
+4. **Link analizi** veya **Tümünü analiz et**. Hat rengi: yeşil iyi, sarı marjinal, kırmızı yok.
+5. **Kapsama analizi**: yarıçap, azimut, radyal başına örnek. Hücreler haritada renklenir.
+6. **Google Earth (KML)** ile tüm linkleri ve kapsamaları dışa aktarın.
 
 ## Geliştirme ve exe üretimi
 ```bat
@@ -64,7 +89,8 @@ git clone <repo>  (veya zip'i açın)
 cd radyolink_app
 build_exe.bat           :: testleri çalıştırır, dist\RadyolinkKapsama.exe üretir
 ```
-Doğrudan çalıştırma: `pip install -r requirements.txt` ve ardından `python main.py`.
+Doğrudan çalıştırma: `pip install -r requirements.txt`, `python tools/fetch_cesium.py`, `python main.py`
+(`python main.py --browser` arayüzü varsayılan tarayıcıda açar).
 Testler: `pip install -r requirements-dev.txt` ve ardından `python -m pytest -q tests`.
 
 GitHub'a yüklerseniz `.github/workflows/build-exe.yml` her `main` push'unda Windows'ta exe derler
@@ -74,13 +100,18 @@ GitHub'a yüklerseniz `.github/workflows/build-exe.yml` her `main` push'unda Win
 
 ## Dosya yapısı
 ```
-main.py              Arayüz (harita, profil grafiği, ayarlar, KML)
+main.py              Başlatıcı (pywebview penceresi, --browser, --selftest)
+api.py               Arayüz ↔ hesap API'si (link, kapsama, seçenekler, ayarlar, KML, proje)
+server.py            Yerel HTTP sunucu (web/ + /api/*), yalnızca 127.0.0.1
+web/index.html, app.js, app.css   Cesium harita arayüzü
+web/cesium/          CesiumJS (tools/fetch_cesium.py indirir, repoda yok)
 core/rf.py           Geometri, FSPL, Fresnel, eğrilik, kırınım, link bütçesi
 core/elevation.py    Google / OpenTopoData / yerel HGT yükseklik sağlayıcıları
 core/coverage.py     Radyal kapsama hesabı
 core/db.py           Ürün DB okuyucu ve metin→sayı ayrıştırma
-core/tiles.py        Harita karo kaynakları (Google Map Tiles API oturumu)
+core/options.py      Ürün seçenekleri (DB'den otomatik + kullanıcı)
+core/tiles.py        Uydu karo kaynakları (Google Map Tiles API oturumu)
 core/kml.py          Google Earth KML
 core/settings.py     Ayarlar (%APPDATA%)
-tests/test_core.py   Hesap ve DB testleri
+tests/               Hesap, DB, seçenek ve API testleri
 ```
