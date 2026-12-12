@@ -16,12 +16,13 @@ from core import settings as cfg
 from core.coverage import run_coverage
 from core.db import INFO_FIELDS, load_products
 from core.elevation import ElevationError, LocalHGTProvider, make_provider
-from core.kml import coverage_kml_multi, links_kml
+from core.kml import coverage_kml_multi, links_kml, shapes_folder
+from core.obstacles import Obstacles
 from core.options import UserOptions, auto_options
 from core.rf import RadioParams, analyze_profile, destination, link_budget
 from core.tiles import imagery_config
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 PARAM_KEYS = list(RadioParams().__dict__.keys())
 
 
@@ -171,12 +172,13 @@ class Api:
         return out
 
     # ------------------------------------------------------------ link analizi
-    def analyze(self, link):
+    def analyze(self, link, shapes=None):
         p = self._params(link)
         tx, rx = link["tx"], link["rx"]
         prov = self.provider()
-        _, dist, elev = prov.profile(float(tx["lat"]), float(tx["lon"]), float(rx["lat"]), float(rx["lon"]), 256)
-        pr = analyze_profile(dist, elev, p.h_tx_agl, p.h_rx_agl, p.f_ghz, p.k_factor, p.clutter_m)
+        pts, dist, elev = prov.profile(float(tx["lat"]), float(tx["lon"]), float(rx["lat"]), float(rx["lon"]), 256)
+        oh, ot = Obstacles(shapes).heights(pts)
+        pr = analyze_profile(dist, elev, p.h_tx_agl, p.h_rx_agl, p.f_ghz, p.k_factor, p.clutter_m + oh)
         lb = link_budget(p, pr.total_m, pr.diffraction_db)
         res = {
             "id": link.get("id"), "ad": link.get("ad", ""), "source": prov.name,
@@ -196,7 +198,10 @@ class Api:
                 "los": [round(x, 1) for x in pr.los_m.tolist()],
                 "f1": [round(x, 2) for x in pr.f1_m.tolist()],
                 "worst_index": pr.worst_index,
+                "obst": [round(x, 1) for x in oh.tolist()],
+                "obst_type": ot.tolist(),
             },
+            "obstacle_points": int((ot > 0).sum()),
             "f_ghz": p.f_ghz, "k": p.k_factor,
         }
         self._results[link.get("id")] = (link, res)
@@ -210,7 +215,7 @@ class Api:
         self._cancel = True
         return True
 
-    def coverage(self, link, radius_km, n_az, n_samples):
+    def coverage(self, link, radius_km, n_az, n_samples, shapes=None):
         p = self._params(link)
         tx = link["tx"]
         self._cancel = False
@@ -219,7 +224,7 @@ class Api:
             cov = run_coverage(self.provider(), float(tx["lat"]), float(tx["lon"]), p, float(radius_km),
                                int(n_az), int(n_samples),
                                progress=lambda f: self._progress.update(value=f),
-                               cancel=lambda: self._cancel)
+                               cancel=lambda: self._cancel, obstacles=Obstacles(shapes))
         finally:
             self._progress["running"] = False
         self._coverage[link.get("id")] = (cov, p.req_fade_margin_db, link.get("ad", ""))
@@ -253,12 +258,12 @@ class Api:
         return True
 
     # ------------------------------------------------------------ disa aktarma / proje
-    def kml_text(self):
+    def kml_text(self, shapes=None):
         links = list(self._results.values())
         covs = list(self._coverage.values())
-        if not links and not covs:
-            raise ValueError("Once en az bir link veya kapsama analizi yapin.")
-        return links_kml(links) if not covs else coverage_kml_multi(links, covs)
+        if not links and not covs and not shapes:
+            raise ValueError("Once en az bir link, kapsama analizi veya cizim yapin.")
+        return coverage_kml_multi(links, covs, extra=shapes_folder(shapes or []))
 
     def save_text_file(self, name, text, kind="KML"):
         """Masaustu: kaydet penceresi. Tarayici modunda None doner (JS indirir)."""

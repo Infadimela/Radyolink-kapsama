@@ -1,4 +1,4 @@
-# Radyolink Kapsama Analizi (Windows masaüstü, v0.2)
+# Radyolink Kapsama Analizi (Windows masaüstü, v0.3)
 
 Verici/alıcı koordinatlarına göre radyolink hattının **arazi profili, görüş hattı (LOS), 1. Fresnel bölgesi,
 kırınım kaybı ve link bütçesini** hesaplar; verici çevresinde **kapsama haritası** üretir. Harita yalnızca
@@ -25,6 +25,10 @@ varyantı, kullanıcı tanımlı konfigürasyon) kullanılabilir. Sonuçlar Goog
 - **Ürün**: sınıf filtresi (Tümü / 350M / 2.5G), ürün, **seçenek**. Seçenekler DB metninden otomatik çıkarılır
   (ör. L3Harris: 47x/50x bant × OU/RP güç; Siklu: 71-76/81-86 GHz × BPSK/128QAM güç-hassasiyet çiftleri).
   "+" yeni kullanıcı seçeneği ekler, "✎" düzenler veya kopyalar. Kaynakta olmayan alanlar kırmızı çerçeveyle elle istenir.
+- **Çizimler (engeller)**: bitki örtüsü veya bina olarak serbest çokgen, kare, dikdörtgen, altıgen çizilir;
+  her çizime ortalama yükseklik verilir. Çizgi rengi/kalınlığı, dolgu aç/kapa, dolgu rengi/opaklığı, 3D'de
+  yükseklik kadar yükseltme ve "analizde kullan" seçenekleri vardır. Çizimler link ve kapsama analizinde
+  profil noktalarına engel yüksekliği olarak eklenir (bıçak sırtı kırınımı), profilde yeşil/gri gösterilir ve KML'e aktarılır.
 - **Üst çubuk**: 3D/2D, yükseklik katmanı, kontur aralığı, rölyef ×2, tümünü analiz et, proje aç/kaydet (JSON), KML, ayarlar.
 - **Alt panel**: arazi profili (eğrilik dahil arazi, LOS, 1. Fresnel, %60 F1, en kritik nokta) ve link bütçesi.
 - **Durum çubuğu**: imleçteki koordinat ve harita yüksekliği; tıklanan noktanın analiz DEM'inden yüksekliği.
@@ -110,6 +114,7 @@ core/elevation.py    Google / OpenTopoData / yerel HGT yükseklik sağlayıcıla
 core/coverage.py     Radyal kapsama hesabı
 core/db.py           Ürün DB okuyucu ve metin→sayı ayrıştırma
 core/options.py      Ürün seçenekleri (DB'den otomatik + kullanıcı)
+core/obstacles.py    Çizilen engeller (bitki/bina) ve profil noktalarına yükseklik ekleme
 core/tiles.py        Uydu karo kaynakları (Google Map Tiles API oturumu)
 core/kml.py          Google Earth KML
 core/settings.py     Ayarlar (%APPDATA%)

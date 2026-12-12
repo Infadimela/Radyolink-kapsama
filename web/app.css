@@ -51,3 +51,12 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 #infoTable td { vertical-align: top; padding: 2px 6px; border-bottom: 1px solid #333; }
 #infoTable td:first-child { color: #8fb8e8; white-space: nowrap; }
 .cesium-viewer-bottom { opacity: .8; }
+.tabs { display: flex; gap: 0; margin-bottom: 6px; }
+.tabs button { flex: 1; border-radius: 0; }
+.tabs button:first-child { border-radius: 4px 0 0 4px; } .tabs button:last-child { border-radius: 0 4px 4px 0; }
+.tools button.on { background: #0a64c8; }
+#shapeList { list-style: none; padding: 0; margin: 0; }
+#shapeList li { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+#shapeList li:hover { background: #2a3038; } #shapeList li.sel { background: #23415f; }
+#shapeList .sw { width: 14px; height: 14px; flex: none; border: 2px solid; }
+#tabDraw .grid2 { grid-template-columns: 1fr 120px; }

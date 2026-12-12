@@ -38,7 +38,8 @@ class CoverageResult:
 
 
 def run_coverage(provider, tx_lat, tx_lon, p: RadioParams, radius_km=20.0,
-                 n_az=72, n_samples=120, progress=None, cancel=None, deygout_depth=1):
+                 n_az=72, n_samples=120, progress=None, cancel=None, deygout_depth=1,
+                 obstacles=None):
     radius = radius_km * 1000.0
     azs = np.arange(n_az) * 360.0 / n_az
     margin = np.full((n_az, n_samples - 1), np.nan)
@@ -49,11 +50,13 @@ def run_coverage(provider, tx_lat, tx_lon, p: RadioParams, radius_km=20.0,
         if cancel and cancel():
             break
         end = destination(tx_lat, tx_lon, az, radius)
-        _, dist, elev = provider.profile(tx_lat, tx_lon, end[0], end[1], n_samples)
+        pts, dist, elev = provider.profile(tx_lat, tx_lon, end[0], end[1], n_samples)
         ranges = dist[1:]
+        clutter = p.clutter_m + (obstacles.heights(pts)[0] if obstacles else 0.0)
         for j in range(1, len(dist)):
+            cl = clutter[:j + 1] if np.ndim(clutter) else clutter
             pr = analyze_profile(dist[:j + 1], elev[:j + 1], p.h_tx_agl, p.h_rx_agl,
-                                 p.f_ghz, p.k_factor, p.clutter_m, deygout_depth)
+                                 p.f_ghz, p.k_factor, cl, deygout_depth)
             r = (p.ptx_dbm + p.gtx_dbi + p.grx_dbi - fspl_db(dist[j], p.f_ghz)
                  - pr.diffraction_db - p.misc_loss_db)
             rsl[ai, j - 1] = r

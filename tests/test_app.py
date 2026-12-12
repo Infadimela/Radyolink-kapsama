@@ -63,3 +63,32 @@ def test_api_flow():
         api.analyze(bad); assert False
     except ValueError as e:
         assert "sens_dbm" in str(e)
+
+
+def test_obstacles_inside_and_max():
+    from core.obstacles import Obstacles
+    sq = [[32.0, 39.0], [32.1, 39.0], [32.1, 39.1], [32.0, 39.1]]
+    inner = [[32.04, 39.04], [32.06, 39.04], [32.06, 39.06], [32.04, 39.06]]
+    ob = Obstacles([{"tip": "bitki", "coords": sq, "yukseklik": 15},
+                    {"tip": "bina", "coords": inner, "yukseklik": 30},
+                    {"tip": "bina", "coords": sq, "yukseklik": 50, "analiz": False}])
+    h, t = ob.heights([(39.05, 32.05), (39.02, 32.02), (39.5, 32.5)])
+    assert list(h) == [30, 15, 0] and list(t) == [2, 1, 0]
+
+
+def test_building_blocks_link():
+    api = Api({"db_path": os.path.abspath(DB)})
+    api._provider = Flat()
+    link = _link()
+    free = api.analyze(link)
+    # hattin ortasina 80 m bina
+    mlat, mlon = 39.925, 32.825
+    d = 0.003
+    bld = [{"tip": "bina", "coords": [[mlon - d, mlat - d], [mlon + d, mlat - d], [mlon + d, mlat + d], [mlon - d, mlat + d]],
+            "yukseklik": 80, "dolgu": True, "cizgi_renk": "#ff0000", "dolgu_renk": "#888888"}]
+    blk = api.analyze(link, bld)
+    assert blk["obstacle_points"] > 0 and not blk["los_clear"]
+    assert blk["diffraction_db"] > free["diffraction_db"] + 10
+    c = api.coverage(link, 5, 8, 10, bld)
+    assert len(c["cells"]) == 72
+    assert "<name>Engeller</name>" in api.kml_text(bld)

@@ -33,7 +33,13 @@ const STATUS_COLOR = { IYI: "#16c60c", MARJINAL: "#ffb900", YOK: "#e81123" };
 const S = {
   cfg: null, viewer: null, tileset: null, products: [], opts: {}, project: { version: 2, links: [] },
   sel: null, place: null, drag: null, justDragged: false, ents: {}, cov: {}, results: {},
+  draw: null, shapeSel: null, shapeEnts: {},
 };
+const SHAPE_DEFAULTS = {
+  bitki: { cizgi_renk: "#2e7d32", dolgu_renk: "#4caf50", dolgu_opak: 0.35, yukselt: false },
+  bina: { cizgi_renk: "#ff5252", dolgu_renk: "#9e9e9e", dolgu_opak: 0.6, yukselt: true },
+};
+const SHAPE_NAMES = { serbest: "Serbest", kare: "Kare", dikdortgen: "Dikdörtgen", altigen: "Altıgen" };
 
 function setMsg(t, err) { const m = $("stMsg"); m.textContent = t || ""; m.style.color = err ? "#ff6b6b" : ""; }
 function fail(e) { console.error(e); setMsg("Hata: " + (e.message || e), true); }
@@ -69,7 +75,17 @@ function symbolSvg(kind, color) {
 async function initMap() {
   const m = S.cfg.map;
   C.Ion.defaultAccessToken = m.ion_token || "";
-  const imagery = new C.UrlTemplateImageryProvider({ url: m.imagery.url, maximumLevel: m.imagery.maxZoom, credit: m.imagery.credit });
+  const opts = { url: m.imagery.url, maximumLevel: m.imagery.maxZoom, credit: m.imagery.credit };
+  if (m.imagery.discard) {
+    // "Map data not yet available" karolarini at; harita bir ust seviyeyi buyutup gosterir
+    opts.tileDiscardPolicy = new C.DiscardMissingTileImagePolicy({
+      missingImageUrl: m.imagery.discard,
+      pixelsToCheck: [new C.Cartesian2(0, 0), new C.Cartesian2(120, 140), new C.Cartesian2(130, 160),
+                      new C.Cartesian2(200, 50), new C.Cartesian2(200, 200)],
+      disableCheckIfAllPixelsAreTransparent: true,
+    });
+  }
+  const imagery = new C.UrlTemplateImageryProvider(opts);
   const v = new C.Viewer("map", {
     baseLayer: new C.ImageryLayer(imagery), baseLayerPicker: false, geocoder: false, homeButton: false,
     sceneModePicker: false, timeline: false, animation: false, navigationHelpButton: false,
@@ -78,6 +94,7 @@ async function initMap() {
   });
   S.viewer = v;
   const scene = v.scene;
+  v.cesiumWidget.screenSpaceEventHandler.removeInputAction(C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
   scene.globe.depthTestAgainstTerrain = false;
   scene.globe.showGroundAtmosphere = true;
   if (m.imagery.warning) setMsg(m.imagery.warning, true);
@@ -140,8 +157,13 @@ function bindMapEvents() {
       selectLink(S.drag.id);
     }
   }, C.ScreenSpaceEventType.LEFT_DOWN);
+  h.setInputAction(() => { if (S.draw && S.draw.shape === "serbest") finishDraw(true); }, C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
   h.setInputAction((e) => {
     pending = e.endPosition;
+    if (S.draw) {
+      const c = pickGround(e.endPosition);
+      if (c) { const g = C.Cartographic.fromCartesian(c); S.draw.hover = [C.Math.toDegrees(g.longitude), C.Math.toDegrees(g.latitude)]; }
+    }
     if (S.drag) {
       const c = pickGround(e.endPosition);
       if (c) {
@@ -168,6 +190,10 @@ function bindMapEvents() {
     const g = C.Cartographic.fromCartesian(c);
     const lat = C.Math.toDegrees(g.latitude), lon = C.Math.toDegrees(g.longitude);
     if (S.place) { placeAt(lat, lon); return; }
+    if (S.draw) { drawClick(lat, lon); return; }
+    const pk = scene.pick(e.position);
+    const shp = pk && pk.id && pk.id._shape;
+    if (shp) { showTab("draw"); selectShape(shp); }
     $("stDem").textContent = "DEM sorgulanıyor…";
     call("elevation", lat, lon).then((r) => {
       $("stDem").textContent = r.error ? "DEM: " + r.error
@@ -209,6 +235,7 @@ function setMode(mode) {
 function onMorph() {
   const is3d = S.viewer.scene.mode === C.SceneMode.SCENE3D;
   if (S.tileset) { S.tileset.show = is3d; S.viewer.scene.globe.show = !is3d; }
+  S.project.shapes.forEach(drawShape);
   const c = S.morphCenter;
   if (c) {
     S.viewer.camera.setView(is3d
@@ -352,7 +379,7 @@ async function runCoverage() {
   setMsg("Kapsama hesaplanıyor…");
   const timer = setInterval(() => call("progress").then((p) => { $("covProg").value = p.value; }).catch(() => {}), 600);
   try {
-    const r = await call("coverage", link, num(link.cov.r), parseInt(link.cov.az, 10), parseInt(link.cov.n, 10));
+    const r = await call("coverage", link, num(link.cov.r), parseInt(link.cov.az, 10), parseInt(link.cov.n, 10), S.project.shapes);
     drawCoverage(link.id, r.cells);
     const s = r.stats;
     setMsg(`${link.ad}: kapsama ${r.cancelled ? "(durduruldu) " : ""}iyi %${s.good.toFixed(0)}, marjinal %${s.marg.toFixed(0)}, yok %${s.bad.toFixed(0)}`);
@@ -365,7 +392,7 @@ async function analyze(link) {
   if (!link.tx || !link.rx) { setMsg("Verici ve alıcıyı yerleştirin.", true); return null; }
   setMsg(`${link.ad}: profil alınıyor…`);
   try {
-    const res = await call("analyze", link);
+    const res = await call("analyze", link, S.project.shapes);
     S.results[link.id] = res;
     link.status = res.status;
     drawLink(link);
@@ -399,7 +426,8 @@ FSPL ${res.fspl_db.toFixed(1)} dB · kırınım ${res.diffraction_db.toFixed(1)}
 EIRP ${res.eirp_dbm.toFixed(1)} dBm
 RSL ${res.rsl_dbm.toFixed(1)} dBm (hassasiyet ${res.sens_dbm} dBm)
 Fade marjı ${res.fade_margin_db.toFixed(1)} dB (gerekli ${res.req_fm_db})
-Zemin: Tx ${res.tx_ground.toFixed(0)} m, Rx ${res.rx_ground.toFixed(0)} m`;
+Zemin: Tx ${res.tx_ground.toFixed(0)} m, Rx ${res.rx_ground.toFixed(0)} m
+Engel (çizim) üzerindeki profil noktası: ${res.obstacle_points}`;
   drawProfile(res);
 }
 
@@ -421,17 +449,28 @@ function drawProfile(res) {
     g += `<line x1="${ml}" x2="${W - mr}" y1="${ys(yv)}" y2="${ys(yv)}" stroke="#333"/><text x="${ml - 5}" y="${ys(yv) + 4}" fill="#9aa" font-size="11" text-anchor="end">${yv.toFixed(0)}</text>`;
     g += `<text x="${xs(xv)}" y="${H - 10}" fill="#9aa" font-size="11" text-anchor="middle">${xv.toFixed(1)}</text>`;
   }
-  const terr = path(P.eff) + `L${xs(P.d_km[n - 1])},${ys(ymin)}L${xs(0)},${ys(ymin)}Z`;
+  const ob = P.obst || P.eff.map(() => 0), ot = P.obst_type || P.eff.map(() => 0);
+  const ground = P.eff.map((v, i) => v - ob[i]);
+  const terr = path(ground) + `L${xs(P.d_km[n - 1])},${ys(ymin)}L${xs(0)},${ys(ymin)}Z`;
+  let bars = "";
+  const half = P.d_km[n - 1] / (n - 1) / 2;
+  for (let i = 0; i < n; i++) {
+    if (!ob[i]) continue;
+    const x0 = xs(Math.max(0, P.d_km[i] - half)), x1 = xs(Math.min(P.d_km[n - 1], P.d_km[i] + half));
+    bars += `<rect x="${x0.toFixed(1)}" width="${Math.max(1, x1 - x0).toFixed(1)}" y="${ys(P.eff[i]).toFixed(1)}" height="${(ys(ground[i]) - ys(P.eff[i])).toFixed(1)}" fill="${ot[i] === 2 ? "#9e9e9e" : "#2e9e3a"}"/>`;
+  }
   const wi = P.worst_index;
   svg.innerHTML = `${g}
-    <path d="${terr}" fill="#8a6a45" opacity=".9"/>
+    <path d="${terr}" fill="#8a6a45" opacity=".9"/>${bars}
     <path d="${path(up)}" stroke="#2ecc71" fill="none" stroke-dasharray="6 4"/>
     <path d="${path(lo)}" stroke="#2ecc71" fill="none" stroke-dasharray="6 4"/>
     <path d="${path(l60)}" stroke="#e74c3c" fill="none" stroke-dasharray="2 3"/>
     <path d="${path(P.los)}" stroke="${STATUS_COLOR[res.status]}" stroke-width="2" fill="none"/>
     <circle cx="${xs(P.d_km[wi])}" cy="${ys(P.eff[wi])}" r="5" fill="none" stroke="#ff4040" stroke-width="2"/>
-    <text x="${ml}" y="14" fill="#ddd" font-size="12">Arazi profili (eğrilik dahil) · f=${res.f_ghz} GHz · k=${(+res.k).toFixed(2)} · mesafe km / yükseklik m</text>
-    <text x="${W - mr}" y="14" fill="#9aa" font-size="11" text-anchor="end">— LOS  - - 1. Fresnel  ··· %60 F1  ○ en kritik nokta</text>`;
+    <text x="${ml}" y="14" fill="#ddd" font-size="12">Arazi profili · f=${res.f_ghz} GHz · k=${(+res.k).toFixed(2)}</text>
+    <text x="${W - mr}" y="${H - 10}" fill="#9aa" font-size="11" text-anchor="end">km</text>
+    <text x="6" y="${mt + 4}" fill="#9aa" font-size="11">m</text>
+    <text x="${W - mr}" y="14" fill="#9aa" font-size="11" text-anchor="end">— LOS  - - 1. Fresnel  ··· %60 F1  ○ en kritik nokta  <tspan fill="#2e9e3a">■</tspan> bitki  <tspan fill="#9e9e9e">■</tspan> bina</text>`;
 }
 
 // ------------------------------------------------------------------ liste / editor
@@ -541,6 +580,7 @@ function deleteLink() {
 }
 
 function startPlace(link, which) {
+  if (S.draw) cancelDraw();
   S.place = { id: link.id, which };
   $("placeHint").textContent = `${link.ad}: ${which === "tx" ? "VERİCİ" : "ALICI"} konumu için haritaya tıklayın (Esc: iptal)`;
   $("placeHint").classList.remove("hidden");
@@ -638,9 +678,12 @@ async function openProject() {
 }
 function loadProject(p) {
   Object.keys(S.ents).forEach(removeLinkEntities);
+  Object.keys(S.shapeEnts).forEach(removeShapeEntities);
   S.results = {};
-  S.project = { version: 2, links: (p && p.links) || [] };
+  S.project = { version: 3, links: (p && p.links) || [], shapes: (p && p.shapes) || [] };
   for (const l of S.project.links) { l.status = null; drawLink(l); }
+  for (const sh of S.project.shapes) drawShape(sh);
+  S.shapeSel = null; renderShapes();
   S.sel = S.project.links[0]?.id || null;
   renderList(); selectLink(S.sel);
 }
@@ -696,9 +739,195 @@ function bindUi() {
   $("sDbPick").onclick = async () => { const p = await call("pick_db"); if (p) $("sDb").value = p; };
   $("btnSave").onclick = () => saveText("radyolink_proje.json", JSON.stringify(S.project, null, 1), "Proje", "application/json").catch(fail);
   $("btnOpen").onclick = () => openProject().catch(fail);
-  $("btnKml").onclick = async () => { try { await saveText("radyolink.kml", await call("kml_text"), "KML", "application/vnd.google-earth.kml+xml"); } catch (e) { fail(e); } };
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.place) endPlace(); });
+  $("btnKml").onclick = async () => { try { await saveText("radyolink.kml", await call("kml_text", S.project.shapes), "KML", "application/vnd.google-earth.kml+xml"); } catch (e) { fail(e); } };
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    if (e.key === "Escape") { if (S.place) endPlace(); if (S.draw) cancelDraw(); }
+    if (S.draw && S.draw.shape === "serbest") {
+      if (e.key === "Enter") finishDraw(false);
+      if (e.key === "Backspace") { S.draw.pts.pop(); e.preventDefault(); }
+    }
+  });
+  bindDrawUi();
   window.addEventListener("resize", () => { const l = cur(); if (l) drawProfile(S.results[l.id] || null); });
+}
+
+// ------------------------------------------------------------------ cizimler (engeller)
+function showTab(tab) {
+  document.querySelectorAll("#sideTabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  $("tabLinks").classList.toggle("hidden", tab !== "links");
+  $("tabDraw").classList.toggle("hidden", tab !== "draw");
+}
+
+// Yerel duzlem (metre) <-> enlem/boylam
+function toXY(o, p) { return [(p[0] - o[0]) * Math.cos(o[1] * Math.PI / 180) * 111320, (p[1] - o[1]) * 110540]; }
+function fromXY(o, x, y) { return [o[0] + x / (Math.cos(o[1] * Math.PI / 180) * 111320), o[1] + y / 110540]; }
+
+function shapeCoords(shape, pts, hover) {
+  if (!pts.length) return [];
+  const a = pts[0], b = pts[1] || hover;
+  if (shape === "serbest") return hover ? [...pts, hover] : [...pts];
+  if (!b) return [a];
+  if (shape === "dikdortgen") return [a, [b[0], a[1]], b, [a[0], b[1]]];
+  const [dx, dy] = toXY(a, b);
+  if (shape === "kare") {
+    const s = Math.max(Math.abs(dx), Math.abs(dy));
+    return [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => fromXY(a, x, y));
+  }
+  // altigen: merkez a, ilk kose b
+  const r = Math.hypot(dx, dy), t0 = Math.atan2(dy, dx);
+  return [0, 1, 2, 3, 4, 5].map((k) => fromXY(a, r * Math.cos(t0 + k * Math.PI / 3), r * Math.sin(t0 + k * Math.PI / 3)));
+}
+
+function startDraw(shape) {
+  cancelDraw();
+  if (S.place) endPlace();
+  S.draw = { shape, pts: [], hover: null };
+  document.querySelectorAll("#drawTools button").forEach((b) => b.classList.toggle("on", b.dataset.shape === shape));
+  $("placeHint").textContent = `${SHAPE_NAMES[shape]} ${$("dType").value === "bina" ? "bina" : "bitki örtüsü"} çizimi: haritaya tıklayın (Esc: iptal)`;
+  $("placeHint").classList.remove("hidden");
+  S.viewer.canvas.style.cursor = "crosshair";
+  const ring = () => {
+    const c = shapeCoords(S.draw?.shape, S.draw?.pts || [], S.draw?.hover);
+    if (c.length < 2) return [];
+    return C.Cartesian3.fromDegreesArray([...c, c[0]].flat());
+  };
+  S.draw.preview = S.viewer.entities.add({
+    polyline: { positions: new C.CallbackProperty(ring, false), width: 2, clampToGround: true,
+                material: new C.PolylineDashMaterialProperty({ color: C.Color.WHITE, dashLength: 10 }) },
+  });
+}
+function cancelDraw() {
+  if (!S.draw) return;
+  if (S.draw.preview) S.viewer.entities.remove(S.draw.preview);
+  S.draw = null;
+  document.querySelectorAll("#drawTools button").forEach((b) => b.classList.remove("on"));
+  $("placeHint").classList.add("hidden");
+  S.viewer.canvas.style.cursor = "";
+}
+function drawClick(lat, lon) {
+  const d = S.draw, p = [lon, lat];
+  if (d.shape === "serbest") { d.pts.push(p); return; }
+  d.pts.push(p);
+  if (d.pts.length >= 2) finishDraw(false);
+}
+function finishDraw(fromDbl) {
+  const d = S.draw; if (!d) return;
+  if (d.shape === "serbest" && fromDbl && d.pts.length > 1) {
+    // cift tiklama iki tek tiklama da uretir: son tekrarlanan noktayi at
+    const [a, b] = d.pts.slice(-2);
+    if (Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6) d.pts.pop();
+  }
+  const coords = shapeCoords(d.shape, d.pts, null);
+  cancelDraw();
+  if (coords.length < 3) { setMsg("Çizim için en az 3 köşe gerekli.", true); return; }
+  const tip = $("dType").value;
+  const n = S.project.shapes.filter((x) => x.tip === tip).length + 1;
+  const sh = { id: uid(), ad: `${tip === "bina" ? "Bina" : "Bitki"} ${n}`, tip, sekil: d.shape, coords,
+               yukseklik: num($("dH").value) ?? 10, cizgi_kalinlik: 3, dolgu: true, analiz: true, ...SHAPE_DEFAULTS[tip] };
+  S.project.shapes.push(sh);
+  drawShape(sh); renderShapes(); selectShape(sh.id);
+  shapesChanged();
+}
+
+function removeShapeEntities(id) {
+  (S.shapeEnts[id] || []).forEach((e) => S.viewer.entities.remove(e));
+  delete S.shapeEnts[id];
+}
+function drawShape(sh) {
+  removeShapeEntities(sh.id);
+  const v = S.viewer, ents = [];
+  const hier = new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(sh.coords.flat()));
+  const fill = C.Color.fromCssColorString(sh.dolgu_renk || "#888").withAlpha(+sh.dolgu_opak || 0.4);
+  const line = C.Color.fromCssColorString(sh.cizgi_renk || "#fff");
+  const sel = sh.id === S.shapeSel;
+  const extrude = sh.yukselt && v.scene.mode === C.SceneMode.SCENE3D && num(sh.yukseklik) > 0;
+  const poly = extrude
+    ? { hierarchy: hier, height: 0, heightReference: C.HeightReference.CLAMP_TO_GROUND,
+        extrudedHeight: num(sh.yukseklik), extrudedHeightReference: C.HeightReference.RELATIVE_TO_GROUND,
+        material: sh.dolgu ? fill : C.Color.TRANSPARENT, outline: true, outlineColor: line }
+    : { hierarchy: hier, material: sh.dolgu ? fill : C.Color.WHITE.withAlpha(0.01), classificationType: C.ClassificationType.BOTH };
+  ents.push(v.entities.add({ polygon: poly }));
+  ents.push(v.entities.add({
+    polyline: { positions: C.Cartesian3.fromDegreesArray([...sh.coords, sh.coords[0]].flat()), clampToGround: true,
+                width: (+sh.cizgi_kalinlik || 2) + (sel ? 2 : 0), material: sel ? C.Color.WHITE : line },
+  }));
+  const cx = sh.coords.reduce((s, p) => s + p[0], 0) / sh.coords.length, cy = sh.coords.reduce((s, p) => s + p[1], 0) / sh.coords.length;
+  ents.push(v.entities.add({
+    position: C.Cartesian3.fromDegrees(cx, cy),
+    label: { text: `${sh.ad} · ${sh.yukseklik} m`, font: "12px Segoe UI, sans-serif", fillColor: C.Color.WHITE,
+             outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
+             heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+             distanceDisplayCondition: new C.DistanceDisplayCondition(0, 25000) },
+  }));
+  ents.forEach((e) => (e._shape = sh.id));
+  S.shapeEnts[sh.id] = ents;
+}
+
+function renderShapes() {
+  const ul = $("shapeList");
+  ul.innerHTML = S.project.shapes.length ? "" : `<li class="note">Henüz çizim yok.</li>`;
+  for (const sh of S.project.shapes) {
+    const li = document.createElement("li");
+    if (sh.id === S.shapeSel) li.className = "sel";
+    li.innerHTML = `<span class="sw" style="border-color:${esc(sh.cizgi_renk)};background:${sh.dolgu ? esc(sh.dolgu_renk) : "transparent"}"></span>
+      <span class="grow">${esc(sh.ad)} <small class="note">${sh.tip === "bina" ? "bina" : "bitki"} · ${esc(SHAPE_NAMES[sh.sekil] || "")} · ${esc(sh.yukseklik)} m${sh.analiz === false ? " · analiz dışı" : ""}</small></span>`;
+    li.onclick = () => selectShape(sh.id);
+    ul.appendChild(li);
+  }
+}
+const SH_FIELDS = ["ad", "tip", "yukseklik", "cizgi_renk", "cizgi_kalinlik", "dolgu", "dolgu_renk", "dolgu_opak", "yukselt", "analiz"];
+function selectShape(id) {
+  const prev = S.shapeSel;
+  S.shapeSel = id;
+  const sh = S.project.shapes.find((x) => x.id === id);
+  [prev, id].forEach((x) => { const o = S.project.shapes.find((y) => y.id === x); if (o) drawShape(o); });
+  renderShapes();
+  $("shapeEd").classList.toggle("hidden", !sh);
+  if (!sh) return;
+  for (const k of SH_FIELDS) {
+    const el = $("sh_" + k);
+    if (el.type === "checkbox") el.checked = sh[k] !== false && !!(sh[k] ?? true);
+    else el.value = sh[k] ?? "";
+  }
+  $("sh_yukselt").checked = !!sh.yukselt;
+  $("sh_kal_v").textContent = sh.cizgi_kalinlik; $("sh_op_v").textContent = (+sh.dolgu_opak).toFixed(2);
+}
+let _shT = null;
+function shapesChanged() {
+  autosave();
+  clearTimeout(_shT);
+  _shT = setTimeout(() => { for (const l of S.project.links) if (S.results[l.id]) analyze(l); }, 900);
+}
+function bindDrawUi() {
+  document.querySelectorAll("#sideTabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+  document.querySelectorAll("#drawTools button").forEach((b) => (b.onclick = () => startDraw(b.dataset.shape)));
+  $("dType").onchange = () => { $("dH").value = $("dType").value === "bina" ? 15 : 10; };
+  for (const k of SH_FIELDS) {
+    const el = $("sh_" + k);
+    const ev = el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input";
+    el.addEventListener(ev, () => {
+      const sh = S.project.shapes.find((x) => x.id === S.shapeSel); if (!sh) return;
+      let val = el.type === "checkbox" ? el.checked : el.value;
+      if (["yukseklik", "cizgi_kalinlik", "dolgu_opak"].includes(k)) val = num(val) ?? 0;
+      sh[k] = val;
+      if (k === "tip") Object.assign(sh, SHAPE_DEFAULTS[val]), selectShape(sh.id);
+      $("sh_kal_v").textContent = sh.cizgi_kalinlik; $("sh_op_v").textContent = (+sh.dolgu_opak).toFixed(2);
+      drawShape(sh); renderShapes();
+      if (["yukseklik", "tip", "analiz"].includes(k)) shapesChanged(); else autosave();
+    });
+  }
+  $("shDel").onclick = () => {
+    const sh = S.project.shapes.find((x) => x.id === S.shapeSel); if (!sh || !confirm(`"${sh.ad}" silinsin mi?`)) return;
+    removeShapeEntities(sh.id);
+    S.project.shapes = S.project.shapes.filter((x) => x.id !== sh.id);
+    S.shapeSel = null; $("shapeEd").classList.add("hidden"); renderShapes(); shapesChanged();
+  };
+  $("shFly").onclick = () => {
+    const sh = S.project.shapes.find((x) => x.id === S.shapeSel); if (!sh) return;
+    const xs = sh.coords.map((p) => p[0]), ys = sh.coords.map((p) => p[1]), pad = 0.003;
+    S.viewer.camera.flyTo({ destination: C.Rectangle.fromDegrees(Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad) });
+  };
 }
 
 // ------------------------------------------------------------------ baslat

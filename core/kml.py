@@ -77,8 +77,42 @@ def coverage_kml(cov, req_fm, name="Kapsama"):
     return _header(name) + _coverage_folder(cov, req_fm, name) + "</Document></kml>"
 
 
-def coverage_kml_multi(link_results, covs, name="Radyolink analizi"):
-    parts = [_header(name)]
+def _kml_color(css, alpha=1.0):
+    """'#rrggbb' -> KML 'aabbggrr'."""
+    c = (css or "#ffffff").lstrip("#")
+    if len(c) != 6:
+        c = "ffffff"
+    a = max(0, min(255, int(round(float(alpha) * 255))))
+    return f"{a:02x}{c[4:6]}{c[2:4]}{c[0:2]}"
+
+
+def shapes_folder(shapes):
+    """Cizilen engeller (bitki ortusu / bina) icin KML klasoru."""
+    if not shapes:
+        return ""
+    parts = ["<Folder><name>Engeller</name>"]
+    for s in shapes:
+        coords = s.get("coords") or []
+        if len(coords) < 3:
+            continue
+        h = float(s.get("yukseklik") or 0)
+        ring = coords + [coords[0]]
+        cs = " ".join(f"{lo:.7f},{la:.7f},{h:.1f}" for lo, la in ring)
+        fill = 1 if s.get("dolgu", True) else 0
+        tip = "Bina" if s.get("tip") == "bina" else "Bitki ortusu"
+        parts.append(
+            f"<Placemark><name>{escape(s.get('ad') or tip)}</name>"
+            f"<description>{tip}, ortalama yukseklik {h:g} m</description>"
+            f"<Style><LineStyle><color>{_kml_color(s.get('cizgi_renk'))}</color><width>{float(s.get('cizgi_kalinlik') or 2):g}</width></LineStyle>"
+            f"<PolyStyle><color>{_kml_color(s.get('dolgu_renk'), s.get('dolgu_opak', 0.4))}</color><fill>{fill}</fill><outline>1</outline></PolyStyle></Style>"
+            f"<Polygon><extrude>1</extrude><altitudeMode>relativeToGround</altitudeMode>"
+            f"<outerBoundaryIs><LinearRing><coordinates>{cs}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>")
+    parts.append("</Folder>")
+    return "".join(parts)
+
+
+def coverage_kml_multi(link_results, covs, name="Radyolink analizi", extra=""):
+    parts = [_header(name), extra]
     for item in link_results:
         link, res = item if isinstance(item, tuple) else (item["_link"], item)
         parts.append(_link_folder(res, link))
