@@ -1,0 +1,20 @@
+name: Windows exe
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q tests
+      - run: pyinstaller --noconfirm --onefile --windowed --name RadyolinkKapsama --add-data "data\radyolink_urunler.db;data" --collect-data tkintermapview main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadyolinkKapsama-exe
+          path: dist/RadyolinkKapsama.exe
