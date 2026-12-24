@@ -77,3 +77,4 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 #result .l { text-align: left; } #result tr.pick { cursor: pointer; } #result tr.pick:hover { background: #2a3038; } #result tr.on { background: #23415f; }
 #result pre { margin: 0; font: inherit; white-space: pre-wrap; } #result .cap { color: #9aa4ae; margin: 2px 0; }
 #antBox select { flex: 1; min-width: 0; } #result td { white-space: nowrap; } #result td.l { white-space: normal; }
+#infoModes td { white-space: nowrap; padding-right: 10px; } #infoModes th { text-align: left; }

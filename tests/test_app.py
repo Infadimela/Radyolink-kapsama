@@ -185,3 +185,57 @@ def test_group_summary():
         assert api.analyze(l)["status"] == "IYI"
     s = api.group_summary([{"id": f"g{i}", "ad": f"V{i}", "aktif": 0} for i in range(3)] + [{"id": "yok"}])
     assert s["n"] == 3 and abs(s["spread_deg"] - 180) < 1 and s["cochannel"] == [["V0", "V1"]]
+
+
+def _product(name):
+    return [x for x in load_products(DB) if name in x.model][0]
+
+
+def test_mode_table_options():
+    opts = auto_options(_product("PTP 850E"))
+    row = {(o["kanal_mhz"], o["modulasyon"]): o for o in opts if o["f_ghz"] == 73.5}
+    # Tx gucu ve hassasiyet ureticinin ayni satirindan
+    assert (row[2000, "4QAM"]["ptx_dbm"], row[2000, "4QAM"]["sens_dbm"]) == (20, -64.9)
+    assert (row[2000, "128QAM"]["ptx_dbm"], row[2000, "128QAM"]["sens_dbm"]) == (15, -48.0)
+    assert (2000, "256QAM") not in row  # kaynakta yok
+    assert {o["f_ghz"] for o in opts} == {73.5, 83.5}
+    assert len({o["id"] for o in opts}) == len(opts)
+    d = [o for o in opts if o["varsayilan"]]
+    assert len(d) == 1 and (d[0]["kanal_mhz"], d[0]["modulasyon"]) == (2000, "4QAM") and d[0]["kapasite_mbps"] >= 2500
+
+
+def test_mode_defaults_and_bands():
+    d = [o for o in auto_options(_product("PTP 700")) if o["varsayilan"]][0]
+    assert d["kapasite_mbps"] == 380.6 and d["sens_dbm"] == -61.3
+    w = auto_options(_product("WTM 4200"))
+    o = [x for x in w if (x["bant"], x["kanal_mhz"], x["modulasyon"]) == ("7 GHz", 56, "4096QAM")][0]
+    assert (o["f_ghz"], o["ptx_dbm"], o["sens_dbm"]) == (7, 25, -54)
+    k = auto_options(_product("RL542A"))
+    assert all(x["ptx_dbm"] is None for x in k) and [x["sens_dbm"] for x in k] == [-86, -76]
+
+
+def test_modulation_label_does_not_claim_max_capacity():
+    assert {o["kapasite_mbps"] for o in auto_options(_product("WTM 4800")) if "QPSK" in o["ad"]} == {None}
+    eh = {o["modulasyon"]: o["kapasite_mbps"] for o in auto_options(_product("EtherHaul"))}
+    assert eh == {"BPSK": None, "128QAM": 10000}
+
+
+def test_unlabelled_range_uses_weakest():
+    assert {o["sens_dbm"] for o in auto_options(_product("RF-7800W"))} == {-67}
+
+
+def test_radwin_2000e():
+    p = _product("RADWIN 2000 E")
+    opts = auto_options(p)
+    assert [o["f_ghz"] for o in opts] == [5.45, 5.65, 6.5]
+    assert all((o["ptx_dbm"], o["gtx_dbi"], o["sens_dbm"]) == (26, 24, None) for o in opts)
+    assert not p.multipoint and p.range_km == 120
+
+
+def test_product_info_modes_and_old_db(tmp_path):
+    import shutil, sqlite3
+    assert len(_api().product_info(_product("PTP 850E").id)["modlar"]) == 59
+    old = tmp_path / "old.db"
+    shutil.copy(DB, old)
+    con = sqlite3.connect(old); con.execute("DROP TABLE radyo_modlari"); con.commit(); con.close()
+    assert all(p.modes == [] and auto_options(p) for p in load_products(str(old)))

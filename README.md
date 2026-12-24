@@ -1,4 +1,4 @@
-# Radyolink Kapsama Analizi (Windows masaüstü, v0.4)
+# Radyolink Kapsama Analizi (Windows masaüstü, v0.5)
 
 Verici/alıcı koordinatlarına göre radyolink hattının **arazi profili, görüş hattı (LOS), 1. Fresnel bölgesi,
 kırınım kaybı ve link bütçesini** hesaplar; verici çevresinde **kapsama haritası** üretir. Harita yalnızca
@@ -64,7 +64,10 @@ gaz zayıflaması P.676, vericiler arası girişim (C/I), çoklu röle/zincir an
 ### Veritabanından okunan alanlar (`core/db.py`)
 DB'deki teknik alanlar metin olduğu için sayısal varsayılan çıkarılır, arayüzde her değer düzeltilebilir:
 `frekans_bandi` → ilk bandın ortası (GHz), `cikis_gucu_dbm` → ilk sayı, `anten_kazanci_dbi` → dBi değeri
-(yalnızca çap verilmişse boş), `alici_hassasiyeti` → en hassas dBm, `menzil_km` → kapsama yarıçapı, `topoloji` / `cok_nokta_maks` → çok nokta (PMP) desteği.
+(yalnızca çap verilmişse boş), `alici_hassasiyeti` → etiketli değerler ya da yalnızca aralık varsa en zayıf uç, `menzil_km` → kapsama yarıçapı, `topoloji` / `cok_nokta_maks` → çok nokta (PMP) desteği.
+`radyo_modlari` tablosu (PTP 850E, PTP 700, WTM 4200, EtherHaul 8010FX, RL542A): kanal ve modülasyon başına Tx gücü, Rx hassasiyeti ve kapasite,
+üreticinin aynı satırından. Arayüzde kanal/modülasyon seçilince bu değerler birlikte dolar; ürün seçilince sınıf hedefini
+(350 / 2500 Mbps) karşılayan, link bütçesi en güçlü mod gelir. Tablonun tamamı ürün bilgisinde (i) görünür.
 Kaynakta olmayan değer boş kalır, uydurulmaz; uygulama hangi alanların elle girilmesi gerektiğini yazar.
 
 ## Google kullanım şartları (önemli)

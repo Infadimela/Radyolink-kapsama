@@ -737,9 +737,11 @@ async function renderSlots(link) {
       <div class="row"><select class="cls" title="Kapasite sınıfı">${["", "350M", "2.5G"].map((c) => `<option value="${c}"${sel(c, s.sinif || "")}>${c || "Tümü"}</option>`).join("")}</select>
         <select class="prd grow"><option value="">— ürün seçin —</option>${list.map((p) => `<option value="${p.id}"${sel(p.id, s.urun_id)}>${p.cok_nokta ? "⁂ " : ""}${esc(p.label)}</option>`).join("")}</select>
         ${s.urun_id ? '<button class="inf" title="Ürün bilgisi">i</button>' : ""}</div>
-      ${s.urun_id ? `<div class="row"><select class="opt grow">${opts.map((x) => `<option value="${esc(x.id)}"${sel(x.id, s.secenek_id)}>${x.kaynak === "DB" ? "" : "★ "}${esc(x.ad)}</option>`).join("")}</select>
+      ${s.urun_id ? `<div class="row"><select class="opt grow">${o ? "" : '<option value="" selected disabled>— seçenek seçin —</option>'}${optionChoices(opts, o).map((x) => `<option value="${esc(x.id)}"${sel(x.id, s.secenek_id)}>${x.kaynak === "DB" ? "" : "★ "}${esc(x.modulasyon ? x.bant : x.ad)}</option>`).join("")}</select>
         <button class="onew" title="Yeni seçenek">+</button><button class="oedit" title="Seçeneği düzenle / kopyala">✎</button></div>` : ""}
-      ${o ? `<div class="note">${o.kaynak === "DB" ? "Kaynak: ürün DB" : "Kullanıcı seçeneği"}${o.kapasite_mbps ? ` · ${o.kapasite_mbps} Mbps` : ""}${miss.length ? ` · Kaynakta yok, elle girin: ${esc(miss.join(", "))}` : ""}${o.notlar && o.kaynak !== "DB" ? ` · ${esc(o.notlar)}` : ""}</div>` : ""}
+      ${o?.modulasyon ? modeRow(opts, o) : ""}
+      ${s.urun_id && !o ? '<div class="note warn">Bu ürünün seçenekleri güncellendi; Tx gücü ve Rx hassasiyetini doldurmak için yukarıdan yeniden seçin.</div>' : ""}
+      ${o ? `<div class="note">${o.kaynak === "DB" ? "Kaynak: ürün DB" : "Kullanıcı seçeneği"}${o.kapasite_mbps ? ` · ${o.kapasite_mbps} Mbps` : ""}${miss.length ? ` · Kaynakta yok, elle girin: ${esc(miss.join(", "))}` : ""}${miss.includes("Rx hassasiyet (dBm)") && o.kaynak === "DB" ? " (açık üretici belgesinde yok; üreticiden isteyin)" : ""}${o.notlar && (o.kaynak !== "DB" || o.modulasyon || o.notlar.startsWith("Rx hassasiyeti")) ? ` · ${esc(o.notlar)}` : ""}</div>` : ""}
     </div>`;
   }).join("") + `<div class="note">⁂ üretici kaynağında çok nokta (PMP) desteği yazan ürün</div>`;
   box.querySelectorAll(".slot").forEach((el) => {
@@ -749,11 +751,42 @@ async function renderSlots(link) {
     on(".cls", "onchange", (e) => { groupLinks(link).forEach((l) => { l.urunler[i].sinif = e.value; }); autosave(); return renderSlots(link); });
     on(".prd", "onchange", (e) => setProduct(link, i, e.value ? parseInt(e.value, 10) : null));
     on(".opt", "onchange", (e) => { applyOption(link, i, S.opts[link.urunler[i].urun_id].find((o) => o.id === e.value)); return activate(link, i); });
+    const pickMode = (want) => {
+      const s = link.urunler[i], opts = S.opts[s.urun_id];
+      applyOption(link, i, matchMode(opts, { ...opts.find((o) => o.id === s.secenek_id), ...want }));
+      return activate(link, i);
+    };
+    on(".mkan", "onchange", (e) => pickMode({ kanal_mhz: num(e.value) }));
+    on(".mmod", "onchange", (e) => pickMode({ modulasyon: e.value }));
     on(".inf", "onclick", () => showInfo(link.urunler[i].urun_id));
     on(".onew", "onclick", async () => { await activate(link, i); openOptionDialog(true); });
     on(".oedit", "onclick", async () => { await activate(link, i); openOptionDialog(false); });
   });
   renderSlotBadges(link);
+}
+// Mod tablosu olan urunlerde bant + kanal + modulasyon ayri listelerdir; Tx gucu ve hassasiyet ayni satirdan gelir
+function matchMode(opts, w) {
+  const band = opts.filter((o) => o.modulasyon && o.bant === w.bant);
+  return band.find((o) => o.kanal_mhz === w.kanal_mhz && o.modulasyon === w.modulasyon)
+    || band.filter((o) => o.kanal_mhz === w.kanal_mhz).pop() || band[0];
+}
+// Bant listesi: her bant icin, secili kanal/modulasyonu koruyan tek secenek
+function optionChoices(opts, cur) {
+  const w = cur?.modulasyon ? cur : opts.find((o) => o.varsayilan) || {};
+  const seen = new Set();
+  return opts.flatMap((o) => {
+    if (!o.modulasyon) return [o];
+    if (seen.has(o.bant)) return [];
+    seen.add(o.bant);
+    return [matchMode(opts, { ...w, bant: o.bant })];
+  });
+}
+function modeRow(opts, o) {
+  const band = opts.filter((x) => x.modulasyon && x.bant === o.bant);
+  const kan = [...new Set(band.map((x) => x.kanal_mhz))];
+  const mods = band.filter((x) => x.kanal_mhz === o.kanal_mhz);
+  return `<div class="row">${kan[0] === null ? "" : `<select class="mkan" title="Kanal genişliği">${kan.map((k) => `<option value="${k}"${k === o.kanal_mhz ? " selected" : ""}>${k} MHz</option>`).join("")}</select>`}
+    <select class="mmod grow" title="Modülasyon: Tx gücü ve Rx hassasiyetini birlikte doldurur">${mods.map((x) => `<option value="${esc(x.modulasyon)}"${x === o ? " selected" : ""}>${esc(x.modulasyon)} · ${x.sens_dbm} dBm${x.kapasite_mbps ? ` · ${x.kapasite_mbps} Mbps` : ""}</option>`).join("")}</select></div>`;
 }
 function renderSlotBadges(link) {
   const rs = S.results[link.id]?.urunler || [];
@@ -773,7 +806,7 @@ async function setActiveSlot(link, i) { await activate(link, i); if (cur() === l
 async function setProduct(link, i, pid) {
   const opts = pid ? await loadOptions(pid) : [];
   groupLinks(link).forEach((l) => { l.urunler[i].urun_id = pid; });
-  applyOption(link, i, opts[0]);
+  applyOption(link, i, opts.find((o) => o.varsayilan) || opts[0]);
   const p = S.products.find((x) => x.id === pid);
   if (p?.menzil_km) { link.cov = { az: 72, n: 100, ...link.cov, r: Math.min(p.menzil_km, 100) }; $("covR").value = link.cov.r; }
   await activate(link, i);
@@ -921,13 +954,19 @@ async function deleteOption() {
   await call("delete_option", optEditing.id);
   $("dlgOption").close();
   const opts = await loadOptions(optEditing.urun_id, true);
-  applyOption(link, i, opts[0]); await renderSlots(link);
+  applyOption(link, i, opts.find((o) => o.varsayilan) || opts[0]); await renderSlots(link);
 }
 async function showInfo(pid) {
   const info = await call("product_info", pid);
   $("infoTitle").textContent = info.label;
   $("infoTable").innerHTML = info.fields.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  const cell = (v) => `<td>${v === null ? "-" : esc(v)}</td>`;
+  $("infoModes").innerHTML = info.modlar.length ? `<h4>Modülasyona göre Tx gücü ve Rx hassasiyeti</h4>
+    <table><tr>${["Bant", "Kanal (MHz)", "Modülasyon", "Tx (dBm)", "Rx hassasiyet (dBm)", "Kapasite min (Mbps)", "Kapasite maks (Mbps)"].map((h) => `<th>${h}</th>`).join("")}</tr>
+    ${info.modlar.map((r) => `<tr>${[r[0] ?? "tüm bantlar", ...r.slice(1)].map(cell).join("")}</tr>`).join("")}</table>
+    <div class="note">${info.mod_kosul.map(esc).join("<br>")}<br>Kaynak: ${info.mod_kaynak.map(esc).join(" ; ")}</div>` : "";
   $("dlgInfo").showModal();
+  $("dlgInfo").scrollTop = 0; // odak Kapat dugmesine gidince tablo sona kaymasin
 }
 
 // ------------------------------------------------------------------ ayarlar / proje

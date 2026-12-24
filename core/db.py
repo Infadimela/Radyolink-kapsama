@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 _NUM = r"[-+]?\d+(?:[.,]\d+)?"
 
@@ -74,6 +74,11 @@ def parse_sensitivity(text):
     return min(n) if n else None
 
 
+def is_range(text):
+    """'-98 … -67 dBm' gibi, moda baglanmamis aralik mi (etiketli degerler aralik sayilmaz)."""
+    return bool(text) and "(" not in str(text) and len([x for x in _nums(text) if x < 0]) > 1
+
+
 @dataclass
 class Product:
     id: int
@@ -87,6 +92,7 @@ class Product:
     sens_dbm: float | None
     range_km: float | None
     capacity_mbps: float | None
+    modes: list = field(default_factory=list)  # `radyo_modlari` satirlari (uretici sirasiyla)
 
     @property
     def multipoint(self):
@@ -109,6 +115,11 @@ def load_products(db_path: str, sinif_filter: str | None = None) -> list[Product
         elif sinif_filter == "2.5G":
             q = "SELECT * FROM v_2500m"
         rows = [dict(r) for r in con.execute(q, args)]
+        modes = {}
+        # Kullanici ayarlardan eski bir DB secmis olabilir; tablo yoksa mod listesi bos kalir
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='radyo_modlari'").fetchone():
+            for m in con.execute("SELECT * FROM radyo_modlari ORDER BY id"):
+                modes.setdefault(m["urun_id"], []).append(dict(m))
     finally:
         con.close()
     out = []
@@ -122,6 +133,7 @@ def load_products(db_path: str, sinif_filter: str | None = None) -> list[Product
             sens_dbm=parse_sensitivity(r.get("alici_hassasiyeti")),
             range_km=parse_range_km(r.get("menzil_km")),
             capacity_mbps=r.get("kapasite_max_mbps"),
+            modes=modes.get(r.get("id"), []),
         ))
     return out
 

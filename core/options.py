@@ -1,7 +1,9 @@
 """Urun secenekleri (konfigurasyonlar).
 
 Her urun icin birden cok secenek olur:
-- Otomatik secenekler: urun DB'sindeki metin alanlarindan (frekans bantlari x guc/modulasyon
+- Mod tablosu olan urunlerde (DB `radyo_modlari`) her bant x kanal x modulasyon bir secenektir;
+  Tx gucu, Rx hassasiyeti ve kapasite ureticinin ayni satirindan birlikte gelir.
+- Diger urunlerde otomatik secenekler: urun DB'sindeki metin alanlarindan (frekans bantlari x guc/modulasyon
   varyantlari) cikarilir. Kaynakta olmayan deger bos (None) kalir, uydurulmaz.
 - Kullanici secenekleri: %APPDATA%\\RadyolinkKapsama\\kullanici.db icindeki `secenekler`
   tablosunda saklanir (urun DB'si salt okunur kalir).
@@ -12,7 +14,7 @@ import os
 import re
 import sqlite3
 
-from .db import Product, first_number, parse_gain_dbi, parse_sensitivity
+from .db import Product, _nums, first_number, is_range, parse_gain_dbi, parse_sensitivity
 
 OPTION_FIELDS = ["ad", "f_ghz", "ptx_dbm", "gtx_dbi", "grx_dbi", "sens_dbm",
                  "kapasite_mbps", "kanal_mhz", "notlar"]
@@ -69,14 +71,51 @@ def parse_bands(text):
     return uniq
 
 
+CLASS_TARGET_MBPS = {"350M": 350, "2.5G": 2500}
+
+
+def mode_options(p: Product):
+    """`radyo_modlari` satirlarindan secenekler. `varsayilan`: sinif hedefini karsilayan modlardan
+    link butcesi (Tx - hassasiyet) en guclu olan; hicbiri karsilamiyorsa en yuksek kapasiteli."""
+    bands = parse_bands(p.raw.get("frekans_bandi")) or [(None, "frekans kaynakta yok")]
+    gain = parse_gain_dbi(p.raw.get("anten_kazanci_dbi"))
+    opts = []
+    for m in p.modes:
+        for f, band in ([(m["f_ghz"], m["bant"])] if m["bant"] else bands):
+            kanal, lo, hi = m["kanal_mhz"], m["kapasite_min_mbps"], m["kapasite_max_mbps"]
+            name = " / ".join(x for x in (band, f"{kanal:g} MHz" if kanal else "", m["modulasyon"]) if x)
+            notes = [f"kapasite {lo:g}-{hi:g} Mbps"] if lo != hi else []
+            opts.append({
+                "id": f"mod-{p.id}-{f}-{kanal}-{m['modulasyon']}", "kaynak": "DB", "urun_id": p.id, "ad": name,
+                "bant": band, "modulasyon": m["modulasyon"], "varsayilan": False,
+                "f_ghz": f, "ptx_dbm": m["ptx_dbm"], "gtx_dbi": gain, "grx_dbi": gain, "sens_dbm": m["sens_dbm"],
+                "kapasite_mbps": lo, "kanal_mhz": kanal, "notlar": "; ".join(notes + [m["kosul"] or ""]).strip("; "),
+            })
+    target = CLASS_TARGET_MBPS.get(p.sinif)
+    usable = [o for o in opts if o["ptx_dbm"] is not None and o["kapasite_mbps"] is not None]
+    fits = [o for o in usable if target and o["kapasite_mbps"] >= target]
+    if fits:
+        best = max(fits, key=lambda o: o["ptx_dbm"] - o["sens_dbm"])
+    else:
+        best = max(usable, key=lambda o: o["kapasite_mbps"], default=opts[0])
+    best["varsayilan"] = True
+    return opts
+
+
 def auto_options(p: Product):
+    if p.modes:
+        return mode_options(p)
     raw = p.raw
+    # Moda baglanmamis araliktan (or. '-98 ... -67') en zayif uc alinir: her modda guvenli taraf
+    s_text = raw.get("alici_hassasiyeti")
+    plain_s = max(x for x in _nums(s_text) if x < 0) if is_range(s_text) else parse_sensitivity(s_text)
+    range_note = f"Rx hassasiyeti kaynakta yalnizca aralik ({s_text}); en zayif uc kullanildi. " if is_range(s_text) else ""
     pw = labeled_values(raw.get("cikis_gucu_dbm"))
     sn = [(v, lab) for v, lab in labeled_values(raw.get("alici_hassasiyeti")) if v < 0]
     variants = []  # (etiket, ptx, sens)
     if pw:
         sdict = {_key(lab): v for v, lab in sn}
-        default_s = parse_sensitivity(raw.get("alici_hassasiyeti")) if not sn else None
+        default_s = plain_s if not sn else None
         for v, lab in pw:
             variants.append((lab, v, sdict.get(_key(lab), default_s)))
         for v, lab in sn:  # yalnizca hassasiyette olan etiketler
@@ -87,7 +126,7 @@ def auto_options(p: Product):
             variants.append((lab, first_number(raw.get("cikis_gucu_dbm")), v))
     else:
         variants.append(("", first_number(raw.get("cikis_gucu_dbm")),
-                         parse_sensitivity(raw.get("alici_hassasiyeti"))))
+                         plain_s))
     bands = parse_bands(raw.get("frekans_bandi")) or [(None, "frekans kaynakta yok")]
     gain = parse_gain_dbi(raw.get("anten_kazanci_dbi"))
     opts = []
@@ -101,8 +140,10 @@ def auto_options(p: Product):
             opts.append({
                 "id": f"db-{p.id}-{len(opts)}", "kaynak": "DB", "urun_id": p.id, "ad": name,
                 "f_ghz": f, "ptx_dbm": ptx, "gtx_dbi": gain, "grx_dbi": gain, "sens_dbm": sens,
-                "kapasite_mbps": _f(rate.group(1)) if rate else p.capacity_mbps, "kanal_mhz": None,
-                "notlar": "Urun DB'sinden otomatik. Bos alanlar kaynakta yok; elle girin.",
+                # Etiket modulasyon ise ('QPSK') urunun en yuksek kapasitesi o moda ait degildir
+                "kapasite_mbps": _f(rate.group(1)) if rate else None if re.search(r"QAM|PSK", lab) else p.capacity_mbps,
+                "kanal_mhz": None,
+                "notlar": range_note + "Urun DB'sinden otomatik. Bos alanlar kaynakta yok; elle girin.",
             })
     return opts
 

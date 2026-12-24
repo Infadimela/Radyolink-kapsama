@@ -23,7 +23,7 @@ from core.options import UserOptions, auto_options
 from core.rf import RadioParams, analyze_profile, antenna_agl, bearing_deg, destination, link_budget
 from core.tiles import imagery_config
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 PARAM_KEYS = list(RadioParams().__dict__.keys())
 
 
@@ -152,7 +152,11 @@ class Api:
         p = self._product(pid)
         return {"label": p.label,
                 "fields": [[lab, p.raw.get(col) if p.raw.get(col) not in (None, "") else "(kaynakta yok)"]
-                           for lab, col in INFO_FIELDS]}
+                           for lab, col in INFO_FIELDS],
+                "modlar": [[m["bant"], m["kanal_mhz"], m["modulasyon"], m["ptx_dbm"], m["sens_dbm"],
+                            m["kapasite_min_mbps"], m["kapasite_max_mbps"]] for m in p.modes],
+                "mod_kaynak": sorted({m["kaynak_url"] for m in p.modes}),
+                "mod_kosul": sorted({m["kosul"] for m in p.modes if m["kosul"]})}
 
     def options(self, pid):
         p = self._product(pid)
