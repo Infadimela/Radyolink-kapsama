@@ -20,7 +20,7 @@ input[type=color] { padding: 0; width: 34px; height: 26px; }
 .seg button:first-child { border-radius: 4px 0 0 4px; }
 .seg button:last-child { border-radius: 0 4px 4px 0; }
 main { flex: 1; display: flex; min-height: 0; }
-#side { width: 370px; overflow-y: auto; padding: 8px 10px; border-right: 1px solid #333; background: #1b1f24; }
+#side { width: 390px; overflow-y: auto; padding: 8px 10px; border-right: 1px solid #333; background: #1b1f24; }
 #side h3 { margin: 4px 0; } #side h4 { margin: 10px 0 3px; color: #8fb8e8; font-weight: 600; }
 #linkList { list-style: none; padding: 0; margin: 0; }
 #linkList li { display: flex; gap: 6px; align-items: center; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
@@ -38,13 +38,13 @@ main { flex: 1; display: flex; min-height: 0; }
 progress { width: 100%; height: 8px; }
 #center { flex: 1; display: flex; flex-direction: column; position: relative; min-width: 0; }
 #map { flex: 1; min-height: 0; position: relative; }
-#legend { position: absolute; top: 8px; left: 8px; background: rgba(20,22,26,.8); padding: 6px 8px; border-radius: 4px; font-size: 12px; }
+#legend { position: absolute; bottom: 306px; left: 8px; background: rgba(20,22,26,.8); padding: 6px 8px; border-radius: 4px; font-size: 12px; }
 #legend i { display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -2px; opacity: .8; }
-#placeHint { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: #0a64c8; padding: 6px 12px; border-radius: 4px; }
-#bottom { height: 240px; display: flex; border-top: 1px solid #333; background: #15181c; }
+#placeHint { z-index: 5; display: flex; gap: 8px; align-items: center; width: max-content; max-width: 96%; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: #0a64c8; padding: 6px 12px; border-radius: 4px; }
+#bottom { height: 270px; display: flex; border-top: 1px solid #333; background: #15181c; }
 #profileWrap { flex: 1; min-width: 0; }
 #profile { width: 100%; height: 100%; }
-#result { width: 360px; margin: 0; padding: 8px; overflow: auto; font: 12px Consolas, monospace; border-left: 1px solid #333; white-space: pre-wrap; }
+#result { width: 470px; margin: 0; padding: 8px; overflow: auto; font: 12px Consolas, monospace; border-left: 1px solid #333; }
 #status { display: flex; gap: 16px; padding: 3px 10px; background: #15181c; border-top: 1px solid #333; font-size: 12px; color: #b8c0c8; }
 dialog { background: #23282e; color: #e6e6e6; border: 1px solid #555; border-radius: 6px; max-width: 640px; }
 dialog::backdrop { background: rgba(0,0,0,.5); }
@@ -60,3 +60,20 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 #shapeList li:hover { background: #2a3038; } #shapeList li.sel { background: #23415f; }
 #shapeList .sw { width: 14px; height: 14px; flex: none; border: 2px solid; }
 #tabDraw .grid2 { grid-template-columns: 1fr 120px; }
+#placeHint > * { flex: none; }
+#placeHint label { display: flex; gap: 4px; align-items: center; } #placeHint input { width: 64px; }
+#placeHint .seg { display: flex; } #placeHint .seg button { white-space: nowrap; } #placeHint .seg button.on { background: #fff; color: #0a3c78; }
+#antBox { position: absolute; top: 8px; right: 8px; width: 290px; background: rgba(20,22,26,.92); border: 1px solid #454d57; padding: 6px 10px; border-radius: 4px; }
+#antBox input[type=number] { width: 72px; } #antBox input[type=range] { width: 100%; }
+.ptH { display: grid; grid-template-columns: 1fr 70px 150px; gap: 4px; align-items: center; margin: 0 0 7px 28px; }
+.warn { color: #ffb900; }
+.slot { border: 1px solid #343b44; border-radius: 4px; padding: 3px 6px; margin: 4px 0; }
+.slot.on { border-color: #3d8be0; background: #1f2a36; }
+.slot .hd { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.slot .row { margin: 3px 0; } .slot .cls { width: 66px; }
+#linkList li.grp { background: #22272e; margin-top: 4px; cursor: default; } #linkList li.sub { margin-left: 16px; }
+#result table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+#result th, #result td { text-align: right; padding: 2px 5px; border-bottom: 1px solid #333; } #result th { color: #8fb8e8; font-weight: 600; }
+#result .l { text-align: left; } #result tr.pick { cursor: pointer; } #result tr.pick:hover { background: #2a3038; } #result tr.on { background: #23415f; }
+#result pre { margin: 0; font: inherit; white-space: pre-wrap; } #result .cap { color: #9aa4ae; margin: 2px 0; }
+#antBox select { flex: 1; min-width: 0; } #result td { white-space: nowrap; } #result td.l { white-space: normal; }

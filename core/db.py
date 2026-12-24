@@ -89,6 +89,11 @@ class Product:
     capacity_mbps: float | None
 
     @property
+    def multipoint(self):
+        """Uretici kaynaginda cok nokta destegi yaziyor mu (DB `topoloji` alani)."""
+        return "çok nokta" in str(self.raw.get("topoloji") or "").lower()
+
+    @property
     def label(self):
         return f"[{self.sinif}] {self.uretici} {self.model}"
 
@@ -125,6 +130,7 @@ def load_products(db_path: str, sinif_filter: str | None = None) -> list[Product
 INFO_FIELDS = [
     ("Kapasite (Mbps)", "kapasite_max_mbps"), ("Kapasite notu", "kapasite_notu"),
     ("350M uygun", "tek_yon_350_uygun"), ("2.5G uygun", "tek_yon_2500_uygun"),
+    ("Topoloji", "topoloji"), ("Cok nokta (maks uc)", "cok_nokta_maks"),
     ("Frekans", "frekans_bandi"), ("Dupleks", "dupleks"), ("Kanal", "kanal_genisligi"),
     ("Modulasyon", "modulasyon"), ("Gecikme", "gecikme"),
     ("Kullanilabilirlik/BER", "kullanilabilirlik_ber"), ("Cikis gucu", "cikis_gucu_dbm"),

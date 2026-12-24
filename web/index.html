@@ -43,34 +43,39 @@
     </section>
     <section id="editor" class="hidden">
       <div class="row"><input id="lnName" placeholder="Link adı"><input id="lnColor" type="color" value="#ffcc00"></div>
-      <h4>Ürün</h4>
-      <div class="row">
-        <select id="lnClass"><option value="">Tümü</option><option>350M</option><option>2.5G</option></select>
-        <select id="lnProduct" class="grow"></select>
-        <button id="btnInfo" title="Ürün bilgisi">i</button>
+      <div id="grpBox" class="hidden">
+        <div class="row"><label>Baz adı</label><input id="grpName" class="grow"><button id="btnAddTx">+ Verici ekle</button></div>
+        <div class="note">Tek alıcı (baz), birden çok verici. Alıcı konumu, alıcı yüksekliği ve ürün seçimi tüm vericiler için ortaktır; Tx gücü, Tx anteni ve frekans verici başına ayarlanabilir.</div>
       </div>
-      <div class="row">
-        <select id="lnOption" class="grow"></select>
-        <button id="btnOptNew" title="Yeni seçenek">+</button>
-        <button id="btnOptEdit" title="Seçeneği düzenle / kopyala">✎</button>
-      </div>
-      <div id="optNote" class="note"></div>
-      <h4>Radyo parametreleri</h4>
-      <div id="paramGrid" class="grid2"></div>
-      <h4>Konumlar</h4>
+      <h4>Konumlar ve anten yükseklikleri</h4>
       <div class="pt">
         <span class="sym" id="symTx"></span><b>Verici</b>
         <input id="txLat" placeholder="enlem"><input id="txLon" placeholder="boylam">
         <button id="btnPlaceTx" title="Haritada tıklayarak yerleştir">Yerleştir</button>
       </div>
+      <div class="ptH">
+        <label for="txH">Anten yüksekliği (m)</label><input id="txH" type="number" step="1">
+        <select id="txRef"><option value="agl">zemin üstü</option><option value="amsl">deniz seviyesi üstü</option></select>
+      </div>
       <div class="pt">
         <span class="sym" id="symRx"></span><b>Alıcı</b>
         <input id="rxLat" placeholder="enlem"><input id="rxLon" placeholder="boylam">
-        <button id="btnPlaceRx">Yerleştir</button>
+        <button id="btnPlaceRx" title="Haritada tıklayarak yerleştir">Yerleştir</button>
       </div>
-      <div class="note">Sembolleri haritada sürükleyerek de taşıyabilirsiniz.</div>
+      <div class="ptH">
+        <label for="rxH">Anten yüksekliği (m)</label><input id="rxH" type="number" step="1">
+        <select id="rxRef"><option value="agl">zemin üstü</option><option value="amsl">deniz seviyesi üstü</option></select>
+      </div>
+      <div class="note">Sembolleri haritada sürükleyebilir, sembole tıklayıp yüksekliği harita üzerinde ayarlayabilirsiniz.</div>
+      <h4>Ürünler (aynı linkte 4 ürüne kadar karşılaştırma)</h4>
+      <div id="slots"></div>
+      <h4 id="slotParamTitle">Radyo parametreleri</h4>
+      <div id="paramGrid" class="grid2"></div>
+      <div id="sensNote" class="note warn"></div>
+      <h4>Ortak parametreler</h4>
+      <div id="commonGrid" class="grid2"></div>
       <div class="row"><button id="btnAnalyze" class="primary grow">Link analizi</button><button id="btnFly">Göster</button></div>
-      <h4>Kapsama (vericiden)</h4>
+      <h4>Kapsama (vericiden, seçili ürünle)</h4>
       <div class="row small">
         <label>Yarıçap km <input id="covR" value="20" size="4"></label>
         <label>Azimut <input id="covAz" value="72" size="3"></label>
@@ -123,10 +128,22 @@
       <div><i style="background:#e81123"></i> Kapsama yok</div>
       <div><i style="background:#4caf50"></i> Bitki örtüsü · <i style="background:#9e9e9e"></i> Bina</div>
     </div>
-    <div id="placeHint" class="hidden"></div>
+    <div id="placeHint" class="hidden">
+      <div class="seg hidden" id="typeSeg"><button data-type="ptp">Nokta-Nokta</button><button data-type="ptmp">Çok verici → tek alıcı</button></div>
+      <span id="placeText"></span>
+      <label id="placeHWrap">Anten yük. (m, zemin üstü) <input id="placeH" type="number" min="0" step="1"></label>
+      <button id="placeEnd">Bitir / iptal (Esc)</button>
+    </div>
+    <div id="antBox" class="hidden">
+      <div class="row"><b id="antTitle"></b><span class="spacer"></span><button id="antClose" title="Kapat">×</button></div>
+      <div class="row"><button id="antDn">−</button><input id="antH" type="number" step="1"><button id="antUp">+</button> m
+        <select id="antRef"><option value="agl">zemin üstü</option><option value="amsl">deniz seviyesi üstü</option></select></div>
+      <input id="antRange" type="range" min="0" max="200" step="1">
+      <div id="antInfo" class="note"></div>
+    </div>
     <div id="bottom">
       <div id="profileWrap"><svg id="profile"></svg></div>
-      <pre id="result">Bir link seçip "Link analizi"ne basın.</pre>
+      <div id="result">Bir link seçip "Link analizi"ne basın.</div>
     </div>
   </section>
 </main>

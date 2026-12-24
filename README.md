@@ -1,4 +1,4 @@
-# Radyolink Kapsama Analizi (Windows masaüstü, v0.3)
+# Radyolink Kapsama Analizi (Windows masaüstü, v0.4)
 
 Verici/alıcı koordinatlarına göre radyolink hattının **arazi profili, görüş hattı (LOS), 1. Fresnel bölgesi,
 kırınım kaybı ve link bütçesini** hesaplar; verici çevresinde **kapsama haritası** üretir. Harita yalnızca
@@ -20,8 +20,21 @@ varyantı, kullanıcı tanımlı konfigürasyon) kullanılabilir. Sonuçlar Goog
 | Ürün verisi | SQLite `urunler` + kullanıcı seçenekleri (`%APPDATA%\RadyolinkKapsama\kullanici.db`) | Ürün DB salt okunur kalır |
 
 ### Arayüz
-- **Linkler** listesi: "+ Yeni link" → vericiyi sonra alıcıyı haritaya tıklayarak yerleştirin. Semboller sürüklenebilir;
-  sürükleyince analiz otomatik yenilenir. Her linkin adı ve rengi ayrı.
+- **Linkler** listesi: "+ Yeni link" → haritanın üstündeki çubuktan **link türünü** ve anten yüksekliğini seçin, haritaya tıklayın.
+  İstediğiniz kadar link ekleyebilirsiniz; semboller sürüklenebilir. Bir kez analiz edilen link, konum, yükseklik,
+  ürün veya parametre değişince otomatik yenilenir.
+  - **Nokta-Nokta**: verici, sonra alıcı.
+  - **Çok verici → tek alıcı** (nokta-çok nokta, PMP): önce ortak alıcı (baz), sonra sırayla vericiler; Esc bitirir.
+    Listedeki "+ Verici" ile sonradan verici eklenir. Her verici için ayrı link analizi yapılır. Alıcı konumu, alıcı yüksekliği,
+    ürün, Rx anteni ve Rx hassasiyeti ortaktır; frekans, Tx gücü ve Tx anteni verici başınadır. Grup tablosu mesafe, bazdan yön,
+    marj ve durumu listeler; aynı frekans, açı yayılımı ve ürünün PMP desteği için uyarır. Vericiler arası girişim hesaplanmaz.
+- **Anten yüksekliği**: Konumlar bölümünden veya haritada sembole tıklayınca açılan kutudan (−/+, kaydırıcı) ayarlanır.
+  "Zemin üstü" (AGL) ya da "deniz seviyesi üstü" (AMSL, haritada "DS") seçilir; geçişte değer DEM yüksekliğiyle çevrilir.
+  Kapsamada AMSL alıcı yüksekliği, alıcının bulunduğu noktadaki zemin üstü karşılığına çevrilip her hücrede kullanılır.
+- **Ürün 1–4**: aynı linkte 4 ürüne kadar karşılaştırma. Her ürün aynı arazi profiliyle ayrı hesaplanır; tabloda RSL, hassasiyet,
+  fade marjı ve durum görünür. Seçili ürün harita rengini, profili, kapsamayı ve KML hattını belirler. Verisi eksik ürün
+  "eksik" yazar, diğerlerini engellemez. ⁂ işareti üretici kaynağında PMP desteği yazan ürünleri gösterir.
+- **Rx hassasiyeti** negatif dBm'dir; pozitif girilirse uyarıyla eksiye çevrilir, -30 dBm'den büyük değerler için uyarı verilir.
 - **Ürün**: sınıf filtresi (Tümü / 350M / 2.5G), ürün, **seçenek**. Seçenekler DB metninden otomatik çıkarılır
   (ör. L3Harris: 47x/50x bant × OU/RP güç; Siklu: 71-76/81-86 GHz × BPSK/128QAM güç-hassasiyet çiftleri).
   "+" yeni kullanıcı seçeneği ekler, "✎" düzenler veya kopyalar. Kaynakta olmayan alanlar kırmızı çerçeveyle elle istenir.
@@ -45,13 +58,13 @@ varyantı, kullanıcı tanımlı konfigürasyon) kullanılabilir. Sonuçlar Goog
   Hücreler haritada yeşil / sarı / kırmızı renklenir ve KML ile Google Earth'e aktarılır.
 
 Henüz yok (sonraki adımlar): yağmur zayıflaması ITU-R P.838/P.530 ile otomatik kullanılabilirlik (%99.99x),
-gaz zayıflaması P.676, bitki örtüsü/bina katmanı, çoklu röle/zincir analizi, kapasite-modülasyon eşlemesi
+gaz zayıflaması P.676, vericiler arası girişim (C/I), çoklu röle/zincir analizi, kapasite-modülasyon eşlemesi
 (ACM tablosu), raster ısı haritası katmanı.
 
 ### Veritabanından okunan alanlar (`core/db.py`)
 DB'deki teknik alanlar metin olduğu için sayısal varsayılan çıkarılır, arayüzde her değer düzeltilebilir:
 `frekans_bandi` → ilk bandın ortası (GHz), `cikis_gucu_dbm` → ilk sayı, `anten_kazanci_dbi` → dBi değeri
-(yalnızca çap verilmişse boş), `alici_hassasiyeti` → en hassas dBm, `menzil_km` → kapsama yarıçapı.
+(yalnızca çap verilmişse boş), `alici_hassasiyeti` → en hassas dBm, `menzil_km` → kapsama yarıçapı, `topoloji` / `cok_nokta_maks` → çok nokta (PMP) desteği.
 Kaynakta olmayan değer boş kalır, uydurulmaz; uygulama hangi alanların elle girilmesi gerektiğini yazar.
 
 ## Google kullanım şartları (önemli)
@@ -80,8 +93,8 @@ Kontur/renk katmanı küre arazisinde çalışır; Google 3D modelinde görünme
 
 ## Kullanım
 1. Ayarlar: uydu kaynağı, harita arazisi, analiz yükseklik kaynağı, anahtarlar, ürün DB yolu.
-2. "+ Yeni link" → haritada verici ve alıcı noktalarına tıklayın.
-3. Ürün ve seçenek seçin; eksik (kırmızı) parametreleri girin.
+2. "+ Yeni link" → link türünü seçin, haritada verici ve alıcı noktalarına tıklayın.
+3. 1–4 ürün ve seçeneklerini seçin; eksik (kırmızı) parametreleri girin.
 4. **Link analizi** veya **Tümünü analiz et**. Hat rengi: yeşil iyi, sarı marjinal, kırmızı yok.
 5. **Kapsama analizi**: yarıçap, azimut, radyal başına örnek. Hücreler haritada renklenir.
 6. **Google Earth (KML)** ile tüm linkleri ve kapsamaları dışa aktarın.
@@ -111,6 +124,7 @@ web/index.html, app.js, app.css   Cesium harita arayüzü
 web/cesium/          CesiumJS (tools/fetch_cesium.py indirir, repoda yok)
 core/rf.py           Geometri, FSPL, Fresnel, eğrilik, kırınım, link bütçesi
 core/elevation.py    Google / OpenTopoData / yerel HGT yükseklik sağlayıcıları
+core/group.py        Çok verici → tek alıcı grubu: açı yayılımı, aynı frekans kontrolü
 core/coverage.py     Radyal kapsama hesabı
 core/db.py           Ürün DB okuyucu ve metin→sayı ayrıştırma
 core/options.py      Ürün seçenekleri (DB'den otomatik + kullanıcı)

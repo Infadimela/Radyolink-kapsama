@@ -31,6 +31,12 @@ def test_auto_options_pairs_power_and_sensitivity():
     assert (qam["ptx_dbm"], qam["sens_dbm"]) == (14.0, -50.0)
 
 
+def test_rate_labelled_variants():
+    p = [x for x in load_products(DB) if "GRX-8000" in x.model][0]
+    got = {(o["sens_dbm"], o["kapasite_mbps"], o["ptx_dbm"], o["gtx_dbi"]) for o in auto_options(p)}
+    assert got == {(-102, 0.05, 35, 27), (-68, 100, 35, 27)}
+
+
 class Flat(ElevationProvider):
     name = "duz"
     def points(self, pts):
@@ -92,3 +98,90 @@ def test_building_blocks_link():
     c = api.coverage(link, 5, 8, 10, bld)
     assert len(c["cells"]) == 72
     assert "<name>Engeller</name>" in api.kml_text(bld)
+
+
+RADIO = ("f_ghz", "ptx_dbm", "gtx_dbi", "grx_dbi", "sens_dbm")
+
+
+def _api():
+    api = Api({"db_path": os.path.abspath(DB)})
+    api._provider = Flat()  # zemin 100 m
+    return api
+
+
+def _multi_link(**over):
+    """4 bolmeli link: iyi urun, zayif urun, eksik urun, bos."""
+    link = _link()
+    base = {k: link["params"].pop(k) for k in RADIO}
+    link["urunler"] = [{"urun_id": 13, "params": dict(base)},
+                       {"urun_id": 1, "params": {**base, "ptx_dbm": -30}},
+                       {"urun_id": 2, "params": {**base, "gtx_dbi": ""}},
+                       {"urun_id": None, "params": {k: "" for k in RADIO}}]
+    link["aktif"] = 0
+    link.update(over)
+    return link
+
+
+def test_compare_products():
+    api = _api()
+    r = api.analyze(_multi_link())
+    a, b, c, d = r["urunler"]
+    assert a["status"] == "IYI" and b["status"] == "YOK" and "GRX-8000" in a["urun"]
+    assert abs(a["fade_margin_db"] - b["fade_margin_db"] - 55) < 1e-6
+    assert "gtx_dbi" in c["error"] and d is None
+    assert r["aktif"] == 0 and r["fade_margin_db"] == a["fade_margin_db"]
+    # secili urun eksikse hesaplanabilen ilk urun one alinir
+    assert api.analyze(_multi_link(aktif=2))["aktif"] == 0
+    # kapsama secili urunu kullanir
+    good = api.coverage(_multi_link(), 5, 8, 10)["stats"]["good"]
+    assert good > 50 > api.coverage(_multi_link(aktif=1), 5, 8, 10)["stats"]["good"]
+
+
+def test_kml_follows_project():
+    api = _api()
+    api.analyze(_multi_link())
+    assert "(IYI)</name>" in api.kml_text(None, ["a"], {"a": 0})
+    k = api.kml_text(None, ["a"], {"a": 1})
+    assert "(YOK)</name>" in k and "GRX-8000" in k
+    import pytest
+    with pytest.raises(ValueError):
+        api.kml_text(None, [])  # silinen link aktarilmaz
+
+
+def test_antenna_heights_amsl():
+    api = _api()
+    agl = api.analyze(_link())
+    amsl = _link()
+    amsl["params"].update(h_tx_agl=120, h_rx_agl=110)
+    amsl.update(h_tx_ref="amsl", h_rx_ref="amsl")
+    r = api.analyze(amsl)
+    assert (r["tx_abs"], r["rx_abs"]) == (agl["tx_abs"], agl["rx_abs"]) == (120, 110)
+    assert r["h_tx_agl"] == 20 and r["rsl_dbm"] == agl["rsl_dbm"]
+    assert api.coverage(amsl, 5, 8, 10)["stats"] == api.coverage(_link(), 5, 8, 10)["stats"]
+    amsl["params"]["h_tx_agl"] = 50
+    try:
+        api.analyze(amsl); assert False
+    except ValueError as e:
+        assert "zemin altinda" in str(e)
+
+
+def test_positive_sensitivity_rejected():
+    api = _api()
+    bad = _link(); bad["params"]["sens_dbm"] = "+15"
+    try:
+        api.analyze(bad); assert False
+    except ValueError as e:
+        assert "negatif" in str(e)
+    oid = api.save_option({"urun_id": 1, "ad": "x", "sens_dbm": "85"})
+    assert [o["sens_dbm"] for o in api.options(1) if o["id"] == oid] == [-85]
+
+
+def test_group_summary():
+    api = _api()
+    rx = {"lat": 39.9, "lon": 32.8}
+    for i, (la, lo) in enumerate([(39.95, 32.8), (39.9, 32.86), (39.85, 32.8)]):
+        l = _multi_link(id=f"g{i}", grup="G", tx={"lat": la, "lon": lo}, rx=rx)
+        l["urunler"][0]["params"]["f_ghz"] = 4.7 if i < 2 else 5.2
+        assert api.analyze(l)["status"] == "IYI"
+    s = api.group_summary([{"id": f"g{i}", "ad": f"V{i}", "aktif": 0} for i in range(3)] + [{"id": "yok"}])
+    assert s["n"] == 3 and abs(s["spread_deg"] - 180) < 1 and s["cochannel"] == [["V0", "V1"]]

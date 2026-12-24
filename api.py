@@ -16,13 +16,14 @@ from core import settings as cfg
 from core.coverage import run_coverage
 from core.db import INFO_FIELDS, load_products
 from core.elevation import ElevationError, LocalHGTProvider, make_provider
+from core.group import azimuth_spread_deg, cochannel_groups
 from core.kml import coverage_kml_multi, links_kml, shapes_folder
 from core.obstacles import Obstacles
 from core.options import UserOptions, auto_options
-from core.rf import RadioParams, analyze_profile, destination, link_budget
+from core.rf import RadioParams, analyze_profile, antenna_agl, bearing_deg, destination, link_budget
 from core.tiles import imagery_config
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 PARAM_KEYS = list(RadioParams().__dict__.keys())
 
 
@@ -53,8 +54,17 @@ class Api:
             self._provider = make_provider(self._settings)
         return self._provider
 
-    def _params(self, link):
-        p = link.get("params", {})
+    @staticmethod
+    def _slots(link):
+        """Linkte karsilastirilan urunler; eski (tek urunlu) proje bicimi de desteklenir."""
+        return link.get("urunler") or [None]
+
+    @staticmethod
+    def _slot_empty(slot):
+        return not slot.get("urun_id") and all(v in (None, "") for v in (slot.get("params") or {}).values())
+
+    def _params(self, link, slot=None):
+        p = {**link.get("params", {}), **((slot or {}).get("params") or {})}
         kw = {}
         missing = []
         for k in PARAM_KEYS:
@@ -65,7 +75,14 @@ class Api:
             kw[k] = float(str(v).replace(",", "."))
         if missing:
             raise ValueError("Eksik parametre: " + ", ".join(missing))
+        if kw["sens_dbm"] >= 0:
+            raise ValueError(f"Rx hassasiyeti negatif olmali (ornek -80 dBm), girilen: {kw['sens_dbm']:g}")
         return RadioParams(**kw)
+
+    def _active_slot(self, link):
+        slots = self._slots(link)
+        i = int(link.get("aktif") or 0)
+        return slots[i] if 0 <= i < len(slots) else slots[0]
 
     # ------------------------------------------------------------ baslangic / ayarlar
     def init(self):
@@ -121,7 +138,8 @@ class Api:
             return []
         flt = sinif if sinif in ("350M", "2.5G") else None
         return [{"id": p.id, "label": p.label, "sinif": p.sinif, "uretici": p.uretici, "model": p.model,
-                 "kapasite_mbps": p.capacity_mbps, "menzil_km": p.range_km}
+                 "kapasite_mbps": p.capacity_mbps, "menzil_km": p.range_km,
+                 "cok_nokta": p.multipoint, "cok_nokta_maks": p.raw.get("cok_nokta_maks")}
                 for p in load_products(path, flt)]
 
     def _product(self, pid):
@@ -173,16 +191,54 @@ class Api:
 
     # ------------------------------------------------------------ link analizi
     def analyze(self, link, shapes=None):
-        p = self._params(link)
+        """Linkin tum urunlerini ayni arazi profiliyle hesaplar.
+
+        Donus: secili (aktif) urunun sonucu + `urunler`: urun basina sonuc, {"error"} veya
+        bos bolme icin None. Secili urun hesaplanamazsa hesaplanabilen ilk urun one alinir.
+        """
         tx, rx = link["tx"], link["rx"]
         prov = self.provider()
         pts, dist, elev = prov.profile(float(tx["lat"]), float(tx["lon"]), float(rx["lat"]), float(rx["lon"]), 256)
         oh, ot = Obstacles(shapes).heights(pts)
-        pr = analyze_profile(dist, elev, p.h_tx_agl, p.h_rx_agl, p.f_ghz, p.k_factor, p.clutter_m + oh)
+        out, first_error = [], None
+        for slot in self._slots(link):
+            if slot is not None and self._slot_empty(slot):
+                out.append(None)
+                continue
+            try:
+                r = self._analyze_one(link, self._params(link, slot), prov.name, dist, elev, oh, ot)
+            except ValueError as e:
+                first_error = first_error or e
+                r = {"error": str(e)}
+            if slot and slot.get("urun_id"):
+                r["urun"] = self._product_label(slot["urun_id"])
+            out.append(r)
+        ok = [i for i, r in enumerate(out) if r and "error" not in r]
+        if not ok:
+            raise first_error or ValueError("Once en az bir urun secin veya radyo parametrelerini girin.")
+        act = int(link.get("aktif") or 0)
+        act = act if act in ok else ok[0]
+        res = {**out[act], "aktif": act, "urunler": out}
+        self._results[link.get("id")] = (link, res)
+        return res
+
+    def _product_label(self, pid):
+        try:
+            return self._product(pid).label
+        except (ValueError, OSError):
+            return f"Urun {pid}"
+
+    def _analyze_one(self, link, p, source, dist, elev, oh, ot):
+        h_tx = antenna_agl(p.h_tx_agl, link.get("h_tx_ref"), elev[0])
+        h_rx = antenna_agl(p.h_rx_agl, link.get("h_rx_ref"), elev[-1])
+        tx, rx = link["tx"], link["rx"]
+        pr = analyze_profile(dist, elev, h_tx, h_rx, p.f_ghz, p.k_factor, p.clutter_m + oh)
         lb = link_budget(p, pr.total_m, pr.diffraction_db)
-        res = {
-            "id": link.get("id"), "ad": link.get("ad", ""), "source": prov.name,
+        return {
+            "id": link.get("id"), "ad": link.get("ad", ""), "source": source,
             "distance_km": pr.total_m / 1000, "los_clear": pr.los_clear,
+            "az_tx_rx": bearing_deg(float(tx["lat"]), float(tx["lon"]), float(rx["lat"]), float(rx["lon"])),
+            "az_rx_tx": bearing_deg(float(rx["lat"]), float(rx["lon"]), float(tx["lat"]), float(tx["lon"])),
             "fresnel60_clear": pr.fresnel60_clear,
             "clearance_pct": _num(pr.clearance_ratio * 100),
             "worst_km": float(pr.dist_m[pr.worst_index] / 1000),
@@ -190,7 +246,8 @@ class Api:
             "eirp_dbm": lb.eirp_dbm, "rsl_dbm": lb.rsl_dbm, "sens_dbm": p.sens_dbm,
             "fade_margin_db": lb.fade_margin_db, "req_fm_db": p.req_fade_margin_db, "status": lb.status,
             "tx_ground": float(elev[0]), "rx_ground": float(elev[-1]),
-            "tx_abs": float(elev[0]) + p.h_tx_agl, "rx_abs": float(elev[-1]) + p.h_rx_agl,
+            "h_tx_agl": h_tx, "h_rx_agl": h_rx,
+            "tx_abs": float(elev[0]) + h_tx, "rx_abs": float(elev[-1]) + h_rx,
             "profile": {
                 "d_km": [round(x / 1000, 4) for x in pr.dist_m.tolist()],
                 "terrain": [round(x, 1) for x in pr.terrain_m.tolist()],
@@ -204,8 +261,19 @@ class Api:
             "obstacle_points": int((ot > 0).sum()),
             "f_ghz": p.f_ghz, "k": p.k_factor,
         }
-        self._results[link.get("id")] = (link, res)
-        return res
+
+    def group_summary(self, members):
+        """Tek aliciya bagli vericilerin ozeti. members: [{"id", "ad", "aktif"}]; analiz edilmeyenler atlanir."""
+        rows = []
+        for m in members:
+            hit = self._results.get(m["id"])
+            slots = hit[1]["urunler"] if hit else []
+            i = int(m.get("aktif") or 0)
+            r = slots[i] if i < len(slots) else None
+            if r and "error" not in r:
+                rows.append((m.get("ad", ""), r))
+        return {"n": len(rows), "spread_deg": azimuth_spread_deg([r["az_rx_tx"] for _, r in rows]),
+                "cochannel": cochannel_groups([(ad, r["f_ghz"]) for ad, r in rows])}
 
     # ------------------------------------------------------------ kapsama
     def progress(self):
@@ -216,8 +284,17 @@ class Api:
         return True
 
     def coverage(self, link, radius_km, n_az, n_samples, shapes=None):
-        p = self._params(link)
+        """Vericiden kapsama; haritada secili (aktif) urunle hesaplanir."""
+        p = self._params(link, self._active_slot(link))
         tx = link["tx"]
+        # Deniz seviyesi ustu girilen yukseklikler, konulduklari noktanin zeminine gore cevrilir
+        for end, key, ref in ((tx, "h_tx_agl", "h_tx_ref"), (link.get("rx"), "h_rx_agl", "h_rx_ref")):
+            ground = 0.0
+            if link.get(ref) == "amsl":
+                if not end:
+                    raise ValueError("Alici yuksekligi deniz seviyesine gore girildi; once aliciyi yerlestirin.")
+                ground = float(self.provider().points([(float(end["lat"]), float(end["lon"]))])[0])
+            setattr(p, key, antenna_agl(getattr(p, key), link.get(ref), ground))
         self._cancel = False
         self._progress = {"value": 0.0, "running": True}
         try:
@@ -258,9 +335,15 @@ class Api:
         return True
 
     # ------------------------------------------------------------ disa aktarma / proje
-    def kml_text(self, shapes=None):
-        links = list(self._results.values())
-        covs = list(self._coverage.values())
+    def kml_text(self, shapes=None, link_ids=None, active=None):
+        """link_ids: projedeki linkler (silinenler disarida kalir); active: {link_id: urun sirasi}."""
+        def keep(d):
+            return [(i, v) for i, v in d.items() if link_ids is None or i in link_ids]
+        links = []
+        for lid, (link, res) in keep(self._results):
+            r = (res["urunler"] + [None] * 4)[int((active or {}).get(lid, res["aktif"]))]
+            links.append((link, {**res, **r} if r and "error" not in r else res))
+        covs = [v for _, v in keep(self._coverage)]
         if not links and not covs and not shapes:
             raise ValueError("Once en az bir link, kapsama analizi veya cizim yapin.")
         return coverage_kml_multi(links, covs, extra=shapes_folder(shapes or []))
