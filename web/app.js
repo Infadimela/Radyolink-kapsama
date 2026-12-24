@@ -17,11 +17,13 @@ const PARAMS = [
   ["f_ghz", "Frekans (GHz)", ""], ["ptx_dbm", "Tx gücü (dBm)", ""],
   ["gtx_dbi", "Tx anten (dBi)", ""], ["grx_dbi", "Rx anten (dBi)", ""],
   ["sens_dbm", "Rx hassasiyet (dBm)", ""], ["misc_loss_db", "Ek kayıp (dB)", 2],
-  ["req_fade_margin_db", "Gerekli fade marjı (dB)", 20], ["h_tx_agl", "Tx anten yük. AGL (m)", 20],
-  ["h_rx_agl", "Rx anten yük. AGL (m)", 10], ["k_factor", "k faktörü", 1.333],
+  ["req_fade_margin_db", "Gerekli fade marjı (dB)", 20], ["k_factor", "k faktörü", 1.333],
   ["clutter_m", "Engel/bitki örtüsü (m)", 0],
 ];
 const PRODUCT_KEYS = ["f_ghz", "ptx_dbm", "gtx_dbi", "grx_dbi", "sens_dbm"];
+const N_SLOTS = 4;               // bir linkte karsilastirilabilen urun sayisi
+const HUB_KEYS = ["grx_dbi", "sens_dbm"]; // grupta bazin (ortak alicinin) degerleri
+const H_DEFAULT = { tx: 20, rx: 10 };
 const OPTION_FIELDS = [
   ["ad", "Seçenek adı"], ["f_ghz", "Frekans (GHz)"], ["ptx_dbm", "Tx gücü (dBm)"],
   ["gtx_dbi", "Tx anten (dBi)"], ["grx_dbi", "Rx anten (dBi)"], ["sens_dbm", "Rx hassasiyet (dBm)"],
@@ -31,9 +33,9 @@ const PALETTE = ["#ffcc00", "#00e5ff", "#ff6ec7", "#7cff4f", "#ff8c1a", "#b388ff
 const STATUS_COLOR = { IYI: "#16c60c", MARJINAL: "#ffb900", YOK: "#e81123" };
 
 const S = {
-  cfg: null, viewer: null, tileset: null, products: [], opts: {}, project: { version: 2, links: [] },
+  cfg: null, viewer: null, tileset: null, products: [], opts: {}, project: { version: 2, links: [], gruplar: [], shapes: [] },
   sel: null, place: null, drag: null, justDragged: false, ents: {}, cov: {}, results: {},
-  draw: null, shapeSel: null, shapeEnts: {},
+  draw: null, shapeSel: null, shapeEnts: {}, auto: new Set(), seq: {}, ant: null,
 };
 const SHAPE_DEFAULTS = {
   bitki: { cizgi_renk: "#2e7d32", dolgu_renk: "#4caf50", dolgu_opak: 0.35, yukselt: false },
@@ -45,6 +47,14 @@ function setMsg(t, err) { const m = $("stMsg"); m.textContent = t || ""; m.style
 function fail(e) { console.error(e); setMsg("Hata: " + (e.message || e), true); }
 function uid() { return "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function num(v) { if (v === null || v === undefined || v === "") return null; const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? null : n; }
+function byId(id) { return S.project.links.find((l) => l.id === id) || null; }
+function groupOf(link) { return link?.grup ? S.project.gruplar.find((g) => g.id === link.grup) : null; }
+function members(gid) { return S.project.links.filter((l) => l.grup === gid); }
+// Alici (baz) grupta ortaktir: alicidaki degisiklik tum uyeleri etkiler
+function affected(link, which) { return which === "rx" && link.grup ? members(link.grup) : [link]; }
+function slotOf(link) { return link.urunler[link.aktif]; }
+function activeRes(link) { const u = S.results[link.id]?.urunler[link.aktif]; return u && !u.error ? u : null; }
+function hText(link, which) { const v = link.params[`h_${which}_agl`]; return `${v === "" || v == null ? "?" : v} m${link[`h_${which}_ref`] === "amsl" ? " DS" : ""}`; }
 function cur() { return S.project.links.find((l) => l.id === S.sel) || null; }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
@@ -150,11 +160,16 @@ function bindMapEvents() {
   const h = new C.ScreenSpaceEventHandler(scene.canvas);
   let pending = null;
   h.setInputAction((e) => {
+    S.justDragged = false;
+    if (S.place || S.draw) return; // yerlestirirken mevcut sembol suruklenmez
     const p = scene.pick(e.position);
     if (p && p.id && p.id._rl) {
-      S.drag = p.id._rl;
+      S.drag = { ...p.id._rl, moved: false };
       scene.screenSpaceCameraController.enableInputs = false;
-      selectLink(S.drag.id);
+      const link = byId(S.drag.id), c = cur();
+      // Ortak aliciya tiklaninca gruptaki secili verici secili kalir
+      if (!(S.drag.which === "rx" && link.grup && c?.grup === link.grup)) selectLink(link.id);
+      openAnt(cur() && affected(link, S.drag.which).includes(cur()) ? S.sel : link.id, S.drag.which);
     }
   }, C.ScreenSpaceEventType.LEFT_DOWN);
   h.setInputAction(() => { if (S.draw && S.draw.shape === "serbest") finishDraw(true); }, C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
@@ -168,19 +183,23 @@ function bindMapEvents() {
       const c = pickGround(e.endPosition);
       if (c) {
         const g = C.Cartographic.fromCartesian(c);
-        const link = S.project.links.find((l) => l.id === S.drag.id);
-        if (link) { link[S.drag.which] = { lat: C.Math.toDegrees(g.latitude), lon: C.Math.toDegrees(g.longitude) }; drawLink(link); fillCoords(link); }
+        const link = byId(S.drag.id);
+        S.drag.moved = true;
+        if (link) setPoint(link, S.drag.which, { lat: C.Math.toDegrees(g.latitude), lon: C.Math.toDegrees(g.longitude) });
       }
     }
   }, C.ScreenSpaceEventType.MOUSE_MOVE);
   h.setInputAction(() => {
     if (S.drag) {
-      const id = S.drag.id;
+      const { id, which, moved } = S.drag;
       S.drag = null; S.justDragged = true;
       scene.screenSpaceCameraController.enableInputs = true;
-      const link = S.project.links.find((l) => l.id === id);
+      const link = byId(id);
+      if (!link || !moved) return;
       autosave();
-      if (link && S.results[id]) analyze(link);
+      affected(link, which).forEach(drawLink);
+      fillAnt();
+      requeue(affected(link, which), 0);
     }
   }, C.ScreenSpaceEventType.LEFT_UP);
   h.setInputAction((e) => {
@@ -301,14 +320,17 @@ function drawLink(link) {
   const E = S.ents[link.id] || (S.ents[link.id] = {});
   const color = C.Color.fromCssColorString(link.renk || "#ffcc00");
   for (const which of ["tx", "rx"]) {
-    const p = link[which];
+    const grp = which === "rx" ? groupOf(link) : null;
+    // Grubun ortak alicisi yalnizca ilk uye tarafindan cizilir
+    const p = grp && members(grp.id)[0] !== link ? null : link[which];
+    const renk = grp ? "#ffffff" : link.renk;
     if (!p) { if (E[which]) { v.entities.remove(E[which]); E[which] = null; } continue; }
     const pos = C.Cartesian3.fromDegrees(p.lon, p.lat);
-    const text = `${link.ad || "Link"} · ${which === "tx" ? "Verici" : "Alıcı"}`;
+    const text = `${grp ? grp.ad : link.ad || "Link"} · ${which === "tx" ? "Verici" : grp ? "Ortak alıcı" : "Alıcı"} (${hText(link, which)})`.replace(/^(Verici \d+) · Verici/, "$1");
     if (!E[which]) {
       E[which] = v.entities.add({
         position: pos,
-        billboard: { image: symbolSvg(which, link.renk), width: 40, height: 40, verticalOrigin: C.VerticalOrigin.BOTTOM,
+        billboard: { image: symbolSvg(which, renk), width: 40, height: 40, verticalOrigin: C.VerticalOrigin.BOTTOM,
                      heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
         label: { text, font: "13px Segoe UI, sans-serif", fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 3,
                  style: C.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: C.VerticalOrigin.TOP, pixelOffset: new C.Cartesian2(0, 4),
@@ -317,14 +339,14 @@ function drawLink(link) {
       E[which]._rl = { id: link.id, which };
     } else {
       E[which].position = pos;
-      E[which].billboard.image = symbolSvg(which, link.renk);
+      E[which].billboard.image = symbolSvg(which, renk);
       E[which].label.text = text;
     }
   }
   // hat
-  if (E.line) { v.entities.remove(E.line); E.line = null; }
+  for (const k of ["line", "mastTx", "mastRx"]) if (E[k]) { v.entities.remove(E[k]); E[k] = null; }
   if (link.tx && link.rx) {
-    const res = S.results[link.id];
+    const res = activeRes(link);
     const lc = res ? C.Color.fromCssColorString(STATUS_COLOR[res.status]) : color;
     const useAbs = res && hasTerrain() && !S.drag;
     const positions = useAbs
@@ -335,22 +357,28 @@ function drawLink(link) {
                   material: res ? lc : new C.PolylineDashMaterialProperty({ color: lc, dashLength: 14 }) },
     });
   }
-  S.viewer.scene.requestRender();
+  const mr = activeRes(link);
+  if (mr && hasTerrain() && !S.drag && link.tx && link.rx) {
+    // Anten diregi: zeminden anten yuksekligine
+    for (const [k, p, g, h] of [["mastTx", link.tx, mr.tx_ground, mr.tx_abs], ["mastRx", link.rx, mr.rx_ground, mr.rx_abs]]) {
+      E[k] = v.entities.add({ polyline: { positions: [C.Cartesian3.fromDegrees(p.lon, p.lat, g), C.Cartesian3.fromDegrees(p.lon, p.lat, h)],
+                                          width: 4, arcType: C.ArcType.NONE, material: C.Color.WHITE } });
+    }
+  }
+  v.scene.requestRender();
 }
 function removeLinkEntities(id) {
   const E = S.ents[id]; if (!E) return;
-  ["tx", "rx", "line"].forEach((k) => E[k] && S.viewer.entities.remove(E[k]));
+  ["tx", "rx", "line", "mastTx", "mastRx"].forEach((k) => E[k] && S.viewer.entities.remove(E[k]));
   delete S.ents[id];
   clearCoverage(id);
 }
 function flyTo(link) {
-  const pts = [link.tx, link.rx].filter(Boolean);
+  const pts = (link.grup ? members(link.grup) : [link]).flatMap((l) => [l.tx, l.rx]).filter(Boolean);
   if (!pts.length) return;
   if (pts.length === 1) { S.viewer.camera.flyTo({ destination: C.Cartesian3.fromDegrees(pts[0].lon, pts[0].lat, 15000) }); return; }
-  const pad = 0.02;
-  const r = C.Rectangle.fromDegrees(Math.min(pts[0].lon, pts[1].lon) - pad, Math.min(pts[0].lat, pts[1].lat) - pad,
-                                    Math.max(pts[0].lon, pts[1].lon) + pad, Math.max(pts[0].lat, pts[1].lat) + pad);
-  S.viewer.camera.flyTo({ destination: r });
+  const pad = 0.02, lon = pts.map((p) => p.lon), lat = pts.map((p) => p.lat);
+  S.viewer.camera.flyTo({ destination: C.Rectangle.fromDegrees(Math.min(...lon) - pad, Math.min(...lat) - pad, Math.max(...lon) + pad, Math.max(...lat) + pad) });
 }
 
 // ------------------------------------------------------------------ kapsama
@@ -391,44 +419,115 @@ async function runCoverage() {
 async function analyze(link) {
   if (!link.tx || !link.rx) { setMsg("Verici ve alıcıyı yerleştirin.", true); return null; }
   setMsg(`${link.ad}: profil alınıyor…`);
+  S.auto.add(link.id); // bundan sonraki degisikliklerde otomatik yenilenir
+  const seq = (S.seq[link.id] = (S.seq[link.id] || 0) + 1);
+  const stale = () => S.seq[link.id] !== seq || byId(link.id) !== link;
   try {
     const res = await call("analyze", link, S.project.shapes);
+    if (stale()) return null; // bu arada daha yeni bir analiz baslatildi
     S.results[link.id] = res;
-    link.status = res.status;
-    drawLink(link);
-    renderList();
-    if (S.sel === link.id) showResult(link);
-    setMsg(`${link.ad}: ${res.status}, fade marjı ${res.fade_margin_db.toFixed(1)} dB`);
+    refreshResult(link);
+    const a = activeRes(link);
+    setMsg(a ? `${link.ad}: ${a.status}, fade marjı ${a.fade_margin_db.toFixed(1)} dB` : `${link.ad}: seçili ürün hesaplanamadı`, !a);
     if ($("elevLayer").value !== "none") applyElevLayer();
     autosave();
     return res;
-  } catch (e) { fail(e); return null; }
+  } catch (e) {
+    if (stale()) return null;
+    delete S.results[link.id]; // eski sonuc artik gecerli degil
+    refreshResult(link);
+    fail(e);
+    return null;
+  }
 }
 async function analyzeAll() {
-  for (const l of S.project.links) if (l.tx && l.rx) await analyze(l);
+  for (const l of [...S.project.links]) if (l.tx && l.rx) await analyze(l);
+}
+function refreshResult(link) {
+  drawLink(link); renderList();
+  const c = cur();
+  if (c && (c === link || (c.grup && c.grup === link.grup))) { showResult(c); renderSlotBadges(c); fillAnt(); }
+}
+// Daha once analiz edilmis linkleri degisiklikten sonra yeniden hesapla
+let _reqT = null;
+const _reqSet = new Set();
+function requeue(links, delay = 500) {
+  links.forEach((l) => S.auto.has(l.id) && _reqSet.add(l.id));
+  clearTimeout(_reqT);
+  _reqT = setTimeout(async () => {
+    const ids = [..._reqSet]; _reqSet.clear();
+    for (const id of ids) { const l = byId(id); if (l?.tx && l?.rx) await analyze(l); }
+  }, delay);
 }
 
+function badge(st) { return st ? `<span class="badge ${st}">${st}</span>` : ""; }
+function prodLabel(pid) { return S.products.find((p) => p.id === pid)?.label || ""; }
+function shortLabel(pid) { return prodLabel(pid).replace(/^\[[^\]]*\]\s*/, ""); }
+function compareTable(link, all) {
+  const ok = all.urunler.filter((u) => u && !u.error);
+  const best = ok.length > 1 ? Math.max(...ok.map((u) => u.fade_margin_db)) : null;
+  const rows = all.urunler.map((u, i) => {
+    if (!u) return "";
+    const s = link.urunler[i], opt = (S.opts[s.urun_id] || []).find((o) => o.id === s.secenek_id);
+    const name = `${i + 1}. ${esc(shortLabel(s.urun_id) || "Elle girilen")}<br><small class="note">${esc(opt ? opt.ad : "")}</small>`;
+    const cells = u.error ? `<td class="l warn" colspan="6">${esc(u.error)}</td>`
+      : `<td>${u.f_ghz}</td><td>${opt?.kapasite_mbps ?? "-"}</td><td>${u.rsl_dbm.toFixed(1)}</td><td>${u.sens_dbm}</td>
+         <td>${u.fade_margin_db === best ? "★ " : ""}${u.fade_margin_db.toFixed(1)}</td><td>${badge(u.status)}</td>`;
+    return `<tr class="pick ${i === link.aktif ? "on" : ""}" data-slot="${i}"><td class="l">${name}</td>${cells}</tr>`;
+  }).join("");
+  return `<div class="cap">Ürün karşılaştırması · ${esc(link.ad)} (★ en yüksek marj; satıra tıklayınca haritada o ürün gösterilir)</div>
+    <table><tr><th class="l">Ürün</th><th>GHz</th><th>Mbps</th><th>RSL</th><th>Hass.</th><th>Marj dB</th><th>Durum</th></tr>${rows}</table>`;
+}
+function groupTable(link) {
+  const g = groupOf(link);
+  const rows = members(g.id).map((l) => {
+    const u = activeRes(l);
+    return `<tr class="pick ${l === link ? "on" : ""}" data-link="${l.id}"><td class="l">${esc(l.ad)}</td>` + (u
+      ? `<td>${u.distance_km.toFixed(2)}</td><td>${u.az_rx_tx.toFixed(0)}°</td><td>${u.rsl_dbm.toFixed(1)}</td><td>${u.fade_margin_db.toFixed(1)}</td><td>${badge(u.status)}</td></tr>`
+      : `<td class="l note" colspan="5">sonuç yok</td></tr>`);
+  }).join("");
+  return `<div class="cap">${esc(g.ad)}: ${members(g.id).length} verici → tek alıcı · Ürün ${link.aktif + 1}: ${esc(shortLabel(slotOf(link).urun_id) || "-")}</div>
+    <table><tr><th class="l">Verici</th><th>km</th><th>Bazdan yön</th><th>RSL</th><th>Marj dB</th><th>Durum</th></tr>${rows}</table><div id="grpNotes" class="cap"></div>`;
+}
+async function fillGroupNotes(link) {
+  const ms = members(link.grup), notes = [];
+  const p = S.products.find((x) => x.id === slotOf(link).urun_id);
+  if (p && !p.cok_nokta) notes.push("Bu ürünün kaynağında çok nokta (PMP) desteği yazmıyor.");
+  if (p?.cok_nokta_maks && ms.length > p.cok_nokta_maks) notes.push(`Bu ürün bir merkeze en çok ${p.cok_nokta_maks} uç destekler; grupta ${ms.length} verici var.`);
+  try {
+    const s = await call("group_summary", ms.map((l) => ({ id: l.id, ad: l.ad, aktif: l.aktif })));
+    if (cur() !== link || !$("grpNotes")) return;
+    if (s.n > 1) notes.push(`Vericiler bazdan ${s.spread_deg.toFixed(0)}° açıya yayılıyor; Rx anteni bu açıyı kapsamalı (ya da yön başına ayrı anten).`);
+    s.cochannel.forEach((c) => notes.push(`Aynı frekans: ${c.join(", ")}. Karşılıklı girişim hesaba katılmaz; TDMA veya ayrı kanal gerekir.`));
+  } catch (e) { fail(e); return; }
+  $("grpNotes").innerHTML = notes.map((n) => `⚠ ${esc(n)}`).join("<br>");
+}
 function showResult(link) {
-  const res = S.results[link.id];
-  if (!res) { $("result").textContent = 'Bu link henüz analiz edilmedi.'; drawProfile(null); return; }
-  const opt = (S.opts[link.urun_id] || []).find((o) => o.id === link.secenek_id);
-  const prod = S.products.find((p) => p.id === link.urun_id);
-  $("result").textContent =
-`${link.ad}  →  ${res.status}
-Ürün: ${prod ? prod.label : "-"}
-Seçenek: ${opt ? opt.ad : "-"}
-Kapasite (maks): ${opt && opt.kapasite_mbps ? opt.kapasite_mbps + " Mbps" : "(kaynakta yok)"}
+  const box = $("result"), all = S.results[link.id];
+  let html = link.grup ? groupTable(link) : "";
+  if (!all) html += `<div class="cap">${esc(link.ad)} henüz analiz edilmedi. "Link analizi"ne basın.</div>`;
+  else html += compareTable(link, all);
+  const res = activeRes(link);
+  if (all && !res) html += `<div class="cap warn">Seçili ürün hesaplanamadı; profil ${all.aktif + 1}. ürüne ait.</div>`;
+  if (res) {
+    html += `<pre>${esc(`${link.ad}  →  ${res.status}
 Yükseklik kaynağı: ${res.source}
-Mesafe: ${res.distance_km.toFixed(2)} km
+Mesafe: ${res.distance_km.toFixed(2)} km · azimut Tx→Rx ${res.az_tx_rx.toFixed(1)}°
 Görüş hattı (LOS): ${res.los_clear ? "AÇIK" : "KAPALI"}
 Min F1 açıklığı: %${res.clearance_pct === null ? "-" : res.clearance_pct.toFixed(0)} (kriter ≥ %60) @ ${res.worst_km.toFixed(2)} km
 FSPL ${res.fspl_db.toFixed(1)} dB · kırınım ${res.diffraction_db.toFixed(1)} dB · ek ${res.misc_db.toFixed(1)} dB
 EIRP ${res.eirp_dbm.toFixed(1)} dBm
 RSL ${res.rsl_dbm.toFixed(1)} dBm (hassasiyet ${res.sens_dbm} dBm)
 Fade marjı ${res.fade_margin_db.toFixed(1)} dB (gerekli ${res.req_fm_db})
-Zemin: Tx ${res.tx_ground.toFixed(0)} m, Rx ${res.rx_ground.toFixed(0)} m
-Engel (çizim) üzerindeki profil noktası: ${res.obstacle_points}`;
-  drawProfile(res);
+Tx: zemin ${res.tx_ground.toFixed(0)} m + anten ${res.h_tx_agl.toFixed(1)} m = ${res.tx_abs.toFixed(0)} m
+Rx: zemin ${res.rx_ground.toFixed(0)} m + anten ${res.h_rx_agl.toFixed(1)} m = ${res.rx_abs.toFixed(0)} m
+Engel (çizim) üzerindeki profil noktası: ${res.obstacle_points}`)}</pre>`;
+  }
+  box.innerHTML = html;
+  box.querySelectorAll("tr[data-slot]").forEach((tr) => (tr.onclick = () => setActiveSlot(link, +tr.dataset.slot)));
+  box.querySelectorAll("tr[data-link]").forEach((tr) => (tr.onclick = () => selectLink(tr.dataset.link)));
+  if (link.grup) fillGroupNotes(link);
+  drawProfile(res || all || null);
 }
 
 function drawProfile(res) {
@@ -477,37 +576,115 @@ function drawProfile(res) {
 function renderList() {
   const ul = $("linkList");
   ul.innerHTML = "";
-  for (const l of S.project.links) {
+  const item = (l) => {
     const li = document.createElement("li");
-    if (l.id === S.sel) li.className = "sel";
-    const prod = S.products.find((p) => p.id === l.urun_id);
-    li.innerHTML = `<span class="dot" style="background:${esc(l.renk)}"></span><span class="nm" title="${esc(prod ? prod.label : "")}">${esc(l.ad)}<br><small class="note">${esc(prod ? prod.label : "ürün seçilmedi")}</small></span>${l.status ? `<span class="badge ${l.status}">${l.status}</span>` : ""}`;
+    li.className = (l.id === S.sel ? "sel " : "") + (l.grup ? "sub" : "");
+    const names = l.urunler.map((s) => prodLabel(s.urun_id)).filter(Boolean);
+    const sub = prodLabel(slotOf(l).urun_id) || names[0] || "ürün seçilmedi";
+    li.innerHTML = `<span class="dot" style="background:${esc(l.renk)}"></span><span class="nm" title="${esc(names.join("\n"))}">${esc(l.ad)}<br><small class="note">${esc(sub)}${names.length > 1 ? ` (+${names.length - 1} ürün)` : ""}</small></span>${badge(activeRes(l)?.status)}`;
     li.onclick = () => selectLink(l.id);
     ul.appendChild(li);
+  };
+  S.project.links.filter((l) => !l.grup).forEach(item);
+  for (const g of S.project.gruplar) {
+    const ms = members(g.id);
+    const li = document.createElement("li");
+    li.className = "grp";
+    li.innerHTML = `<span class="nm"><b>${esc(g.ad)}</b> <small class="note">${ms.length} verici → tek alıcı</small></span><button title="Bu alıcıya verici ekle">+ Verici</button>`;
+    li.querySelector("button").onclick = () => addTx(g.id);
+    ul.appendChild(li);
+    ms.forEach(item);
   }
 }
 
 function buildParamGrid() {
-  const g = $("paramGrid");
-  g.innerHTML = "";
   for (const [k, lab] of PARAMS) {
     const l = document.createElement("label"); l.textContent = lab;
     const i = document.createElement("input"); i.id = "p_" + k;
-    i.oninput = () => { const link = cur(); if (!link) return; link.params[k] = i.value; i.classList.toggle("miss", i.value === ""); autosave(); };
-    g.append(l, i);
+    const own = PRODUCT_KEYS.includes(k);
+    i.oninput = () => {
+      const link = cur(); if (!link) return;
+      const targets = link.grup && HUB_KEYS.includes(k) ? members(link.grup) : [link];
+      targets.forEach((t) => { (own ? t.urunler[link.aktif].params : t.params)[k] = i.value; });
+      i.classList.toggle("miss", i.value === "");
+      if (k === "sens_dbm") sensHint();
+      requeue(targets); autosave();
+    };
+    if (k === "sens_dbm") i.onchange = () => {
+      const v = num(i.value);
+      if (v > 0) { i.value = -v; i.oninput(); setMsg(`Rx hassasiyeti negatif olmalı: +${v} yerine -${v} dBm kullanıldı.`, true); }
+    };
+    $(own ? "paramGrid" : "commonGrid").append(l, i);
   }
+}
+function sensHint() {
+  const v = num($("p_sens_dbm").value);
+  $("sensNote").textContent = v === null ? "" : v > 0 ? "Hassasiyet negatif bir değerdir (ör. -80); alandan çıkınca eksiye çevrilir."
+    : v > -30 ? `Rx hassasiyeti ${v} dBm olağandışı; radyolinklerde genelde -50 … -100 dBm arasındadır.` : "";
 }
 function fillParams(link) {
   for (const [k] of PARAMS) {
     const i = $("p_" + k);
-    const v = link.params[k];
+    const v = (PRODUCT_KEYS.includes(k) ? slotOf(link).params : link.params)[k];
     i.value = v === null || v === undefined ? "" : v;
     i.classList.toggle("miss", i.value === "");
   }
+  $("slotParamTitle").textContent = `Radyo parametreleri – Ürün ${link.aktif + 1}`;
+  sensHint();
 }
 function fillCoords(link) {
-  $("txLat").value = link.tx ? link.tx.lat.toFixed(6) : ""; $("txLon").value = link.tx ? link.tx.lon.toFixed(6) : "";
-  $("rxLat").value = link.rx ? link.rx.lat.toFixed(6) : ""; $("rxLon").value = link.rx ? link.rx.lon.toFixed(6) : "";
+  for (const w of ["tx", "rx"]) {
+    $(w + "Lat").value = link[w] ? link[w].lat.toFixed(6) : ""; $(w + "Lon").value = link[w] ? link[w].lon.toFixed(6) : "";
+    $(w + "H").value = link.params[`h_${w}_agl`] ?? ""; $(w + "Ref").value = link[`h_${w}_ref`];
+  }
+}
+
+// ---- konum ve anten yuksekligi (grupta alici ortak)
+function setPoint(link, which, p) {
+  const ls = affected(link, which);
+  ls.forEach((l) => { l[which] = { ...p }; });
+  ls.forEach(drawLink);
+  if (cur() && ls.includes(cur())) fillCoords(cur());
+}
+function setHeight(link, which, value) {
+  const ls = affected(link, which);
+  ls.forEach((l) => { l.params[`h_${which}_agl`] = value; drawLink(l); });
+  heightChanged(ls);
+}
+function heightChanged(ls) {
+  if (cur() && ls.includes(cur())) fillCoords(cur());
+  fillAnt(); requeue(ls); autosave();
+}
+async function setHeightRef(link, which, ref) {
+  const key = `h_${which}_agl`, rk = `h_${which}_ref`;
+  if (link[rk] === ref) return;
+  try {
+    if (!link[which]) throw new Error("Önce konumu yerleştirin; dönüşüm için zemin yüksekliği gerekli.");
+    // Referans degisince anten ayni yerde kalsin: deger zemin yuksekligiyle cevrilir
+    const r = await call("elevation", link[which].lat, link[which].lon);
+    if (r.error) throw new Error("Zemin yüksekliği alınamadı: " + r.error);
+    const h = num(link.params[key]) ?? H_DEFAULT[which];
+    const v = Math.round((ref === "amsl" ? h + r.elevation : Math.max(0, h - r.elevation)) * 10) / 10;
+    const ls = affected(link, which);
+    ls.forEach((l) => { l[rk] = ref; l.params[key] = v; drawLink(l); });
+    heightChanged(ls);
+  } catch (e) { fail(e); if (cur()) fillCoords(cur()); fillAnt(); }
+}
+function openAnt(id, which) { S.ant = { id, which }; $("antBox").classList.remove("hidden"); fillAnt(); }
+function closeAnt() { S.ant = null; $("antBox").classList.add("hidden"); }
+function fillAnt() {
+  if (!S.ant) return;
+  const link = byId(S.ant.id), w = S.ant.which;
+  if (!link || !link[w]) return closeAnt();
+  const g = w === "rx" ? groupOf(link) : null, amsl = link[`h_${w}_ref`] === "amsl", v = link.params[`h_${w}_agl`];
+  $("antTitle").textContent = `${g ? g.ad : link.ad} · ${w === "tx" ? "Verici" : g ? "Ortak alıcı" : "Alıcı"}`;
+  if (document.activeElement !== $("antH")) $("antH").value = v ?? "";
+  $("antRef").value = amsl ? "amsl" : "agl";
+  $("antRange").classList.toggle("hidden", amsl);
+  $("antRange").value = num(v) ?? 0;
+  const r = activeRes(link);
+  $("antInfo").textContent = r ? `Zemin ${r[w + "_ground"].toFixed(0)} m · zemin üstü ${r[`h_${w}_agl`].toFixed(1)} m · deniz seviyesi üstü ${r[w + "_abs"].toFixed(0)} m`
+    : "Zemin yüksekliği link analizinden sonra görünür.";
 }
 
 async function selectLink(id) {
@@ -515,99 +692,212 @@ async function selectLink(id) {
   const link = cur();
   $("editor").classList.toggle("hidden", !link);
   renderList();
-  if (!link) return;
+  if (S.ant && (!link || !affected(byId(S.ant.id) || {}, S.ant.which).includes(link))) closeAnt();
+  if (!link) { $("result").textContent = 'Bir link seçip "Link analizi"ne basın.'; drawProfile(null); return; }
+  const g = groupOf(link);
+  $("grpBox").classList.toggle("hidden", !g);
+  if (g) $("grpName").value = g.ad;
   $("lnName").value = link.ad; $("lnColor").value = link.renk;
-  $("lnClass").value = link.sinif || "";
   $("symTx").innerHTML = `<img src="${symbolSvg("tx", link.renk)}">`;
-  $("symRx").innerHTML = `<img src="${symbolSvg("rx", link.renk)}">`;
-  await fillProducts(link);
+  $("symRx").innerHTML = `<img src="${symbolSvg("rx", g ? "#ffffff" : link.renk)}">`;
   fillParams(link); fillCoords(link);
   $("covR").value = link.cov?.r ?? 20; $("covAz").value = link.cov?.az ?? 72; $("covN").value = link.cov?.n ?? 100;
-  showResult(link);
+  await renderSlots(link);
+  if (cur() === link) showResult(link);
 }
 
-async function fillProducts(link) {
-  const list = await call("products", link.sinif || null);
-  const sel = $("lnProduct");
-  sel.innerHTML = `<option value="">— ürün seçin —</option>` + list.map((p) => `<option value="${p.id}">${esc(p.label)}</option>`).join("");
-  sel.value = link.urun_id ?? "";
-  await fillOptions(link);
-}
+// ---- urun bolmeleri
 async function loadOptions(pid, force) {
   if (!S.opts[pid] || force) S.opts[pid] = await call("options", pid);
   return S.opts[pid];
 }
-async function fillOptions(link) {
-  const sel = $("lnOption");
-  if (!link.urun_id) { sel.innerHTML = ""; $("optNote").textContent = ""; return; }
-  const opts = await loadOptions(link.urun_id);
-  sel.innerHTML = opts.map((o) => `<option value="${o.id}">${o.kaynak === "DB" ? "" : "★ "}${esc(o.ad)}</option>`).join("");
-  sel.value = link.secenek_id || "";
-  showOptNote(link);
+async function classProducts(sinif) {
+  S.byClass = S.byClass || {};
+  return S.byClass[sinif || ""] || (S.byClass[sinif || ""] = await call("products", sinif || null));
 }
-function showOptNote(link) {
-  const o = (S.opts[link.urun_id] || []).find((x) => x.id === link.secenek_id);
-  if (!o) { $("optNote").textContent = ""; return; }
-  const miss = PRODUCT_KEYS.filter((k) => o[k] === null || o[k] === undefined);
-  $("optNote").textContent = `${o.kaynak === "DB" ? "Kaynak: ürün DB" : "Kullanıcı seçeneği"}` +
-    (o.kapasite_mbps ? ` · kapasite ${o.kapasite_mbps} Mbps` : "") +
-    (miss.length ? ` · Kaynakta yok, elle girin: ${miss.join(", ")}` : "") + (o.notlar && o.kaynak !== "DB" ? ` · ${o.notlar}` : "");
+async function renderSlots(link) {
+  const lists = [];
+  for (const s of link.urunler) {
+    lists.push(await classProducts(s.sinif));
+    if (s.urun_id) await loadOptions(s.urun_id);
+  }
+  if (cur() !== link) return; // bu arada baska link secildi
+  const box = $("slots");
+  box.innerHTML = link.urunler.map((s, i) => {
+    let list = lists[i];
+    if (s.urun_id && !list.some((p) => p.id === s.urun_id)) list = [...S.products.filter((p) => p.id === s.urun_id), ...list];
+    if (link.grup) list = [...list.filter((p) => p.cok_nokta), ...list.filter((p) => !p.cok_nokta)];
+    const opts = S.opts[s.urun_id] || [];
+    const o = opts.find((x) => x.id === s.secenek_id);
+    const miss = o ? PRODUCT_KEYS.filter((k) => o[k] === null || o[k] === undefined).map((k) => PARAMS.find((p) => p[0] === k)[1]) : [];
+    const sel = (a, b) => (a === b ? " selected" : "");
+    return `<div class="slot ${i === link.aktif ? "on" : ""}" data-i="${i}">
+      <div class="hd"><input type="radio" name="slotSel" ${i === link.aktif ? "checked" : ""} title="Haritada ve kapsamada bu ürünü kullan"><b>Ürün ${i + 1}</b>
+        ${i === link.aktif ? '<small class="note">haritada gösterilen</small>' : ""}<span class="spacer"></span><span class="res"></span>${s.urun_id ? '<button class="clr" title="Bu bölmeyi boşalt">×</button>' : ""}</div>
+      <div class="row"><select class="cls" title="Kapasite sınıfı">${["", "350M", "2.5G"].map((c) => `<option value="${c}"${sel(c, s.sinif || "")}>${c || "Tümü"}</option>`).join("")}</select>
+        <select class="prd grow"><option value="">— ürün seçin —</option>${list.map((p) => `<option value="${p.id}"${sel(p.id, s.urun_id)}>${p.cok_nokta ? "⁂ " : ""}${esc(p.label)}</option>`).join("")}</select>
+        ${s.urun_id ? '<button class="inf" title="Ürün bilgisi">i</button>' : ""}</div>
+      ${s.urun_id ? `<div class="row"><select class="opt grow">${opts.map((x) => `<option value="${esc(x.id)}"${sel(x.id, s.secenek_id)}>${x.kaynak === "DB" ? "" : "★ "}${esc(x.ad)}</option>`).join("")}</select>
+        <button class="onew" title="Yeni seçenek">+</button><button class="oedit" title="Seçeneği düzenle / kopyala">✎</button></div>` : ""}
+      ${o ? `<div class="note">${o.kaynak === "DB" ? "Kaynak: ürün DB" : "Kullanıcı seçeneği"}${o.kapasite_mbps ? ` · ${o.kapasite_mbps} Mbps` : ""}${miss.length ? ` · Kaynakta yok, elle girin: ${esc(miss.join(", "))}` : ""}${o.notlar && o.kaynak !== "DB" ? ` · ${esc(o.notlar)}` : ""}</div>` : ""}
+    </div>`;
+  }).join("") + `<div class="note">⁂ üretici kaynağında çok nokta (PMP) desteği yazan ürün</div>`;
+  box.querySelectorAll(".slot").forEach((el) => {
+    const i = +el.dataset.i, on = (q, ev, fn) => { const e = el.querySelector(q); if (e) e[ev] = (x) => { x.stopPropagation(); Promise.resolve(fn(e)).catch(fail); }; };
+    on(".hd", "onclick", () => setActiveSlot(link, i));
+    on(".clr", "onclick", () => setProduct(link, i, null));
+    on(".cls", "onchange", (e) => { groupLinks(link).forEach((l) => { l.urunler[i].sinif = e.value; }); autosave(); return renderSlots(link); });
+    on(".prd", "onchange", (e) => setProduct(link, i, e.value ? parseInt(e.value, 10) : null));
+    on(".opt", "onchange", (e) => { applyOption(link, i, S.opts[link.urunler[i].urun_id].find((o) => o.id === e.value)); return activate(link, i); });
+    on(".inf", "onclick", () => showInfo(link.urunler[i].urun_id));
+    on(".onew", "onclick", async () => { await activate(link, i); openOptionDialog(true); });
+    on(".oedit", "onclick", async () => { await activate(link, i); openOptionDialog(false); });
+  });
+  renderSlotBadges(link);
 }
-function applyOption(link, opt) {
-  link.secenek_id = opt ? opt.id : null;
-  if (opt) for (const k of PRODUCT_KEYS) link.params[k] = opt[k] === null || opt[k] === undefined ? "" : opt[k];
-  fillParams(link); showOptNote(link); autosave();
+function renderSlotBadges(link) {
+  const rs = S.results[link.id]?.urunler || [];
+  document.querySelectorAll("#slots .slot").forEach((el) => {
+    const u = rs[+el.dataset.i];
+    el.querySelector(".res").innerHTML = !u ? "" : u.error ? `<span class="warn" title="${esc(u.error)}">eksik</span>` : `${u.fade_margin_db.toFixed(1)} dB ${badge(u.status)}`;
+  });
+}
+function groupLinks(link) { return link.grup ? members(link.grup) : [link]; }
+// Bolmeyi one al: parametre formu, harita rengi ve kapsama bu urunu kullanir
+async function activate(link, i) {
+  groupLinks(link).forEach((l) => { l.aktif = i; drawLink(l); });
+  fillParams(link); renderList(); autosave();
+  await renderSlots(link);
+}
+async function setActiveSlot(link, i) { await activate(link, i); if (cur() === link) { showResult(link); fillAnt(); } }
+async function setProduct(link, i, pid) {
+  const opts = pid ? await loadOptions(pid) : [];
+  groupLinks(link).forEach((l) => { l.urunler[i].urun_id = pid; });
+  applyOption(link, i, opts[0]);
+  const p = S.products.find((x) => x.id === pid);
+  if (p?.menzil_km) { link.cov = { az: 72, n: 100, ...link.cov, r: Math.min(p.menzil_km, 100) }; $("covR").value = link.cov.r; }
+  await activate(link, i);
+}
+function applyOption(link, i, opt) {
+  const ls = groupLinks(link);
+  ls.forEach((l) => {
+    const s = l.urunler[i];
+    s.secenek_id = opt ? opt.id : null;
+    for (const k of PRODUCT_KEYS) s.params[k] = opt?.[k] ?? "";
+  });
+  if (i === link.aktif) fillParams(link);
+  requeue(ls); autosave();
 }
 
-function newLink() {
+// ---- link / grup olusturma
+function emptySlot() { return { sinif: "", urun_id: null, secenek_id: null, params: Object.fromEntries(PRODUCT_KEYS.map((k) => [k, ""])) }; }
+function makeLink(ad) {
   const n = S.project.links.length;
-  const link = { id: uid(), ad: `Link ${n + 1}`, renk: PALETTE[n % PALETTE.length], sinif: "", urun_id: null, secenek_id: null,
-                 params: Object.fromEntries(PARAMS.map(([k, , d]) => [k, d])), tx: null, rx: null, status: null };
+  return { id: uid(), ad, renk: PALETTE[n % PALETTE.length], grup: null, aktif: 0, urunler: Array.from({ length: N_SLOTS }, emptySlot),
+           params: { ...Object.fromEntries(PARAMS.filter(([k]) => !PRODUCT_KEYS.includes(k)).map(([k, , d]) => [k, d])), h_tx_agl: H_DEFAULT.tx, h_rx_agl: H_DEFAULT.rx },
+           h_tx_ref: "agl", h_rx_ref: "agl", tx: null, rx: null };
+}
+function freeName(prefix, list) { let n = 1; while (list.some((x) => x.ad === `${prefix} ${n}`)) n++; return `${prefix} ${n}`; }
+function newLink(type = "ptp") {
+  if (S.place) endPlace();
+  let link;
+  if (type === "ptmp") {
+    const g = { id: uid(), ad: freeName("Baz", S.project.gruplar) };
+    S.project.gruplar.push(g);
+    link = makeLink("Verici 1"); link.grup = g.id;
+  } else link = makeLink(freeName("Link", S.project.links));
   S.project.links.push(link);
-  selectLink(link.id);
-  startPlace(link, "tx");
+  selectLink(link.id).catch(fail);
+  startPlace(link, type === "ptmp" ? "rx" : "tx", type);
+  autosave();
+}
+function addTx(gid) {
+  if (S.place) endPlace();
+  const ms = members(gid), last = ms[ms.length - 1];
+  const link = { ...JSON.parse(JSON.stringify(last)), id: uid(), ad: freeName("Verici", ms),
+                 renk: PALETTE[S.project.links.length % PALETTE.length], tx: null };
+  if (link.h_tx_ref === "amsl") { link.h_tx_ref = "agl"; link.params.h_tx_agl = H_DEFAULT.tx; } // baska noktanin mutlak yuksekligi tasinmaz
+  S.project.links.push(link);
+  selectLink(link.id).catch(fail);
+  startPlace(link, link.rx ? "tx" : "rx");
+  autosave();
+}
+function dropLink(link) {
+  removeLinkEntities(link.id);
+  delete S.results[link.id]; S.auto.delete(link.id);
+  call("clear_coverage", link.id).catch(() => {});
+  S.project.links = S.project.links.filter((l) => l !== link);
+  if (link.grup) {
+    const rest = members(link.grup);
+    if (!rest.length) S.project.gruplar = S.project.gruplar.filter((g) => g.id !== link.grup);
+    rest.forEach(drawLink); // ortak aliciyi yeni ilk uye cizer
+  }
+  if (S.sel === link.id) selectLink((link.grup && members(link.grup)[0]?.id) || S.project.links[0]?.id || null).catch(fail);
+  else renderList();
   autosave();
 }
 function deleteLink() {
   const link = cur(); if (!link) return;
   if (!confirm(`"${link.ad}" silinsin mi?`)) return;
-  removeLinkEntities(link.id);
-  delete S.results[link.id];
-  call("clear_coverage", link.id).catch(() => {});
-  S.project.links = S.project.links.filter((l) => l.id !== link.id);
-  S.sel = S.project.links[0]?.id || null;
-  selectLink(S.sel); autosave();
+  if (S.place?.id === link.id) endPlace();
+  if (byId(link.id)) dropLink(link);
 }
 
-function startPlace(link, which) {
+// type: yeni eklenen link icin tur secimi haritada gosterilir (henuz nokta konmadiysa)
+function startPlace(link, which, type = null) {
   if (S.draw) cancelDraw();
-  S.place = { id: link.id, which };
-  $("placeHint").textContent = `${link.ad}: ${which === "tx" ? "VERİCİ" : "ALICI"} konumu için haritaya tıklayın (Esc: iptal)`;
+  S.place = { id: link.id, which, type };
+  const g = groupOf(link);
+  $("placeText").textContent = which === "tx" ? `${link.ad}: VERİCİ konumuna tıklayın` : `${g ? g.ad : link.ad}: ${g ? "ORTAK ALICI (baz)" : "ALICI"} konumuna tıklayın`;
+  $("typeSeg").classList.toggle("hidden", !type);
+  document.querySelectorAll("#typeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.type === type));
+  const agl = link[`h_${which}_ref`] !== "amsl";
+  $("placeHWrap").classList.toggle("hidden", !agl);
+  $("placeH").value = link.params[`h_${which}_agl`];
   $("placeHint").classList.remove("hidden");
   S.viewer.canvas.style.cursor = "crosshair";
 }
-function endPlace() { S.place = null; $("placeHint").classList.add("hidden"); S.viewer.canvas.style.cursor = ""; }
+function endPlace() {
+  const link = S.place && byId(S.place.id);
+  S.place = null; $("placeHint").classList.add("hidden"); S.viewer.canvas.style.cursor = "";
+  // Grupta yerlestirilmeden birakilan fazladan verici silinir
+  if (link?.grup && !link.tx && members(link.grup).length > 1) dropLink(link);
+}
+function switchType(type) {
+  const link = S.place && byId(S.place.id);
+  if (!link || S.place.type === type) return;
+  S.place = null;
+  dropLink(link);
+  newLink(type);
+}
 function placeAt(lat, lon) {
-  const { id, which } = S.place;
-  const link = S.project.links.find((l) => l.id === id);
-  endPlace();
-  if (!link) return;
-  link[which] = { lat, lon };
-  drawLink(link); fillCoords(link); autosave();
-  if (which === "tx" && !link.rx) startPlace(link, "rx");
-  else if (S.results[link.id]) analyze(link);
+  const link = byId(S.place.id), which = S.place.which;
+  if (!link) return endPlace();
+  setPoint(link, which, { lat, lon });
+  afterPlaced(link, which);
+}
+// Nokta konduktan sonra eksik noktaya, grupta ise siradaki vericiye gecer
+function afterPlaced(link, which) {
+  const inGroupFlow = link.grup && which === "tx" && S.place?.id === link.id && !S.place.single;
+  S.place = null; endPlace(); autosave();
+  requeue(affected(link, which), 0);
+  if (!link.tx) startPlace(link, "tx");
+  else if (!link.rx) startPlace(link, "rx");
+  else if (inGroupFlow) addTx(link.grup);
+  else openAnt(link.id, which);
 }
 
 // ------------------------------------------------------------------ secenek / bilgi diyaloglari
 let optEditing = null;
 function openOptionDialog(copy) {
-  const link = cur(); if (!link || !link.urun_id) return setMsg("Önce ürün seçin.", true);
-  const base = (S.opts[link.urun_id] || []).find((o) => o.id === link.secenek_id) || {};
+  const link = cur(), s = link && slotOf(link);
+  if (!s?.urun_id) return setMsg("Önce ürün seçin.", true);
+  const base = (S.opts[s.urun_id] || []).find((o) => o.id === s.secenek_id) || {};
   const isUser = base.kaynak === "Kullanici" && !copy;
-  optEditing = { ...base, urun_id: link.urun_id, id: isUser ? base.id : null };
+  optEditing = { ...base, urun_id: s.urun_id, id: isUser ? base.id : null };
   if (!isUser) optEditing.ad = (base.ad ? base.ad + " (kopya)" : "Yeni seçenek");
   // Formdaki mevcut parametreleri de al (kullanici duzenlemis olabilir)
-  for (const k of PRODUCT_KEYS) if (link.params[k] !== "" && link.params[k] !== undefined) optEditing[k] = link.params[k];
+  for (const k of PRODUCT_KEYS) if (s.params[k] !== "" && s.params[k] !== undefined) optEditing[k] = s.params[k];
   $("optTitle").textContent = isUser ? "Seçeneği düzenle" : "Yeni seçenek (kullanıcı)";
   $("optDelete").classList.toggle("hidden", !isUser);
   $("optGrid").innerHTML = OPTION_FIELDS.map(([k, lab]) =>
@@ -615,28 +905,26 @@ function openOptionDialog(copy) {
   $("dlgOption").showModal();
 }
 async function saveOption() {
-  const link = cur();
+  const link = cur(), i = link.aktif;
   const o = { ...optEditing };
   for (const [k] of OPTION_FIELDS) o[k] = $("o_" + k).value;
   try {
     const id = await call("save_option", o);
-    const opts = await loadOptions(link.urun_id, true);
-    await fillOptions(link);
-    $("lnOption").value = id;
-    applyOption(link, opts.find((x) => x.id === id));
+    const opts = await loadOptions(o.urun_id, true);
+    applyOption(link, i, opts.find((x) => x.id === id));
+    await renderSlots(link);
   } catch (e) { fail(e); }
 }
 async function deleteOption() {
-  const link = cur();
+  const link = cur(), i = link.aktif;
   if (!optEditing?.id || !confirm("Seçenek silinsin mi?")) return;
   await call("delete_option", optEditing.id);
   $("dlgOption").close();
-  const opts = await loadOptions(link.urun_id, true);
-  applyOption(link, opts[0]); await fillOptions(link);
+  const opts = await loadOptions(optEditing.urun_id, true);
+  applyOption(link, i, opts[0]); await renderSlots(link);
 }
-async function showInfo() {
-  const link = cur(); if (!link?.urun_id) return;
-  const info = await call("product_info", link.urun_id);
+async function showInfo(pid) {
+  const info = await call("product_info", pid);
   $("infoTitle").textContent = info.label;
   $("infoTable").innerHTML = info.fields.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
   $("dlgInfo").showModal();
@@ -676,12 +964,30 @@ async function openProject() {
   if (!text) return;
   try { loadProject(JSON.parse(text)); autosave(); } catch (e) { fail(e); }
 }
+// v3 ve oncesi projelerde linkin tek urunu vardi; ilk urun bolmesine tasinir
+function migrateLink(old) {
+  const { sinif, urun_id, secenek_id, status, ...l } = old;
+  if (!l.urunler) {
+    const s = { ...emptySlot(), sinif: sinif || "", urun_id: urun_id ?? null, secenek_id: secenek_id ?? null };
+    l.params = { ...l.params };
+    for (const k of PRODUCT_KEYS) { s.params[k] = l.params[k] ?? ""; delete l.params[k]; }
+    l.urunler = [s];
+  }
+  while (l.urunler.length < N_SLOTS) l.urunler.push(emptySlot());
+  for (const s of l.urunler) { const v = num(s.params.sens_dbm); if (v > 0) s.params.sens_dbm = -v; }
+  return { grup: null, aktif: 0, h_tx_ref: "agl", h_rx_ref: "agl", ...l };
+}
 function loadProject(p) {
   Object.keys(S.ents).forEach(removeLinkEntities);
   Object.keys(S.shapeEnts).forEach(removeShapeEntities);
-  S.results = {};
-  S.project = { version: 3, links: (p && p.links) || [], shapes: (p && p.shapes) || [] };
-  for (const l of S.project.links) { l.status = null; drawLink(l); }
+  if (S.place) { S.place = null; endPlace(); }
+  closeAnt();
+  S.results = {}; S.auto.clear();
+  const links = ((p && p.links) || []).map(migrateLink);
+  const gruplar = (p && p.gruplar) || [];
+  for (const l of links) if (l.grup && !gruplar.some((g) => g.id === l.grup)) gruplar.push({ id: l.grup, ad: "Baz" });
+  S.project = { version: 4, links, gruplar: gruplar.filter((g) => links.some((l) => l.grup === g.id)), shapes: (p && p.shapes) || [] };
+  for (const l of links) drawLink(l);
   for (const sh of S.project.shapes) drawShape(sh);
   S.shapeSel = null; renderShapes();
   S.sel = S.project.links[0]?.id || null;
@@ -694,43 +1000,47 @@ function bindUi() {
   document.querySelectorAll("#modeSeg button").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   $("elevLayer").onchange = applyElevLayer; $("contourStep").onchange = applyElevLayer;
   $("exaggerate").onchange = () => { S.viewer.scene.verticalExaggeration = $("exaggerate").checked ? 2 : 1; };
-  $("btnNewLink").onclick = newLink;
+  $("btnNewLink").onclick = () => newLink("ptp");
+  document.querySelectorAll("#typeSeg button").forEach((b) => (b.onclick = () => switchType(b.dataset.type)));
+  $("placeEnd").onclick = () => { if (S.draw) cancelDraw(); else endPlace(); };
+  $("placeH").oninput = () => { const l = S.place && byId(S.place.id); if (l) setHeight(l, S.place.which, $("placeH").value); };
+  $("btnAddTx").onclick = () => cur()?.grup && addTx(cur().grup);
+  $("grpName").oninput = () => { const g = groupOf(cur()); if (!g) return; g.ad = $("grpName").value; members(g.id).forEach(drawLink); renderList(); fillAnt(); autosave(); };
+  for (const w of ["tx", "rx"]) {
+    $(w + "H").onchange = () => cur() && setHeight(cur(), w, $(w + "H").value);
+    $(w + "Ref").onchange = () => cur() && setHeightRef(cur(), w, $(w + "Ref").value);
+  }
+  const antSet = (v) => { const l = S.ant && byId(S.ant.id); if (l) setHeight(l, S.ant.which, v); };
+  const antStep = (d) => { $("antH").value = Math.round(((num($("antH").value) ?? 0) + d) * 10) / 10; if (num($("antH").value) < 0) $("antH").value = 0; antSet($("antH").value); };
+  $("antH").oninput = () => antSet($("antH").value);
+  $("antUp").onclick = () => antStep(1); $("antDn").onclick = () => antStep(-1);
+  $("antRange").oninput = () => { $("antH").value = $("antRange").value; antSet($("antRange").value); };
+  $("antRef").onchange = () => { const l = S.ant && byId(S.ant.id); if (l) setHeightRef(l, S.ant.which, $("antRef").value); };
+  $("antClose").onclick = closeAnt;
   $("btnDelLink").onclick = deleteLink;
   $("btnAnalyze").onclick = () => cur() && analyze(cur());
   $("btnAnalyzeAll").onclick = analyzeAll;
   $("btnFly").onclick = () => cur() && flyTo(cur());
-  $("btnPlaceTx").onclick = () => cur() && startPlace(cur(), "tx");
-  $("btnPlaceRx").onclick = () => cur() && startPlace(cur(), "rx");
+  for (const w of ["tx", "rx"]) $(w === "tx" ? "btnPlaceTx" : "btnPlaceRx").onclick = () => {
+    const l = cur(); if (!l) return;
+    if (S.place && S.place.id !== l.id) endPlace();
+    startPlace(l, w); S.place.single = !!l[w]; // var olan noktayi tasirken yeni verici akisi baslatilmaz
+  };
   $("btnCov").onclick = runCoverage;
   $("btnCovStop").onclick = () => call("cancel");
   $("btnCovClear").onclick = () => { const l = cur(); if (l) { clearCoverage(l.id); call("clear_coverage", l.id); } };
   $("lnName").oninput = () => { const l = cur(); if (!l) return; l.ad = $("lnName").value; drawLink(l); renderList(); autosave(); };
   $("lnColor").oninput = () => { const l = cur(); if (!l) return; l.renk = $("lnColor").value; drawLink(l); renderList(); selectLink(l.id); autosave(); };
-  $("lnClass").onchange = async () => { const l = cur(); if (!l) return; l.sinif = $("lnClass").value; await fillProducts(l); autosave(); };
-  $("lnProduct").onchange = async () => {
-    const l = cur(); if (!l) return;
-    l.urun_id = $("lnProduct").value ? parseInt($("lnProduct").value, 10) : null;
-    l.secenek_id = null;
-    if (l.urun_id) {
-      const opts = await loadOptions(l.urun_id);
-      applyOption(l, opts[0]);
-      const p = (await call("products", null)).find((x) => x.id === l.urun_id);
-      if (p && p.menzil_km) $("covR").value = Math.min(p.menzil_km, 100);
-    }
-    await fillOptions(l); renderList(); autosave();
-  };
-  $("lnOption").onchange = () => { const l = cur(); if (!l) return; applyOption(l, (S.opts[l.urun_id] || []).find((o) => o.id === $("lnOption").value)); };
-  $("btnOptNew").onclick = () => openOptionDialog(true);
-  $("btnOptEdit").onclick = () => openOptionDialog(false);
   $("optSave").onclick = (e) => { saveOption(); };
   $("optDelete").onclick = deleteOption;
-  $("btnInfo").onclick = showInfo;
-  for (const [id, which, f] of [["txLat", "tx", "lat"], ["txLon", "tx", "lon"], ["rxLat", "rx", "lat"], ["rxLon", "rx", "lon"]]) {
-    $(id).onchange = () => {
-      const l = cur(); if (!l) return;
-      const v = num($(id).value); if (v === null) return;
-      l[which] = { lat: l[which]?.lat ?? 0, lon: l[which]?.lon ?? 0, ...(l[which] || {}), [f]: v };
-      drawLink(l); autosave();
+  for (const w of ["tx", "rx"]) {
+    $(w + "Lat").onchange = $(w + "Lon").onchange = () => {
+      const l = cur(), lat = num($(w + "Lat").value), lon = num($(w + "Lon").value);
+      if (!l || lat === null || lon === null) return; // iki deger de girilince yerlestirilir
+      if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return setMsg("Geçersiz koordinat.", true);
+      const placing = S.place?.id === l.id && S.place.which === w;
+      setPoint(l, w, { lat, lon });
+      if (placing) { S.place.single = true; afterPlaced(l, w); } else { requeue(affected(l, w), 0); autosave(); }
     };
   }
   $("btnSettings").onclick = openSettings;
@@ -739,17 +1049,17 @@ function bindUi() {
   $("sDbPick").onclick = async () => { const p = await call("pick_db"); if (p) $("sDb").value = p; };
   $("btnSave").onclick = () => saveText("radyolink_proje.json", JSON.stringify(S.project, null, 1), "Proje", "application/json").catch(fail);
   $("btnOpen").onclick = () => openProject().catch(fail);
-  $("btnKml").onclick = async () => { try { await saveText("radyolink.kml", await call("kml_text", S.project.shapes), "KML", "application/vnd.google-earth.kml+xml"); } catch (e) { fail(e); } };
+  $("btnKml").onclick = async () => { try { await saveText("radyolink.kml", await call("kml_text", S.project.shapes, S.project.links.map((l) => l.id), Object.fromEntries(S.project.links.map((l) => [l.id, l.aktif]))), "KML", "application/vnd.google-earth.kml+xml"); } catch (e) { fail(e); } };
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     if (e.key === "Escape") { if (S.place) endPlace(); if (S.draw) cancelDraw(); }
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     if (S.draw && S.draw.shape === "serbest") {
       if (e.key === "Enter") finishDraw(false);
       if (e.key === "Backspace") { S.draw.pts.pop(); e.preventDefault(); }
     }
   });
   bindDrawUi();
-  window.addEventListener("resize", () => { const l = cur(); if (l) drawProfile(S.results[l.id] || null); });
+  window.addEventListener("resize", () => { const l = cur(); if (l) drawProfile(activeRes(l) || S.results[l.id] || null); });
 }
 
 // ------------------------------------------------------------------ cizimler (engeller)
@@ -784,7 +1094,8 @@ function startDraw(shape) {
   if (S.place) endPlace();
   S.draw = { shape, pts: [], hover: null };
   document.querySelectorAll("#drawTools button").forEach((b) => b.classList.toggle("on", b.dataset.shape === shape));
-  $("placeHint").textContent = `${SHAPE_NAMES[shape]} ${$("dType").value === "bina" ? "bina" : "bitki örtüsü"} çizimi: haritaya tıklayın (Esc: iptal)`;
+  $("typeSeg").classList.add("hidden"); $("placeHWrap").classList.add("hidden");
+  $("placeText").textContent = `${SHAPE_NAMES[shape]} ${$("dType").value === "bina" ? "bina" : "bitki örtüsü"} çizimi: haritaya tıklayın`;
   $("placeHint").classList.remove("hidden");
   S.viewer.canvas.style.cursor = "crosshair";
   const ring = () => {
@@ -897,7 +1208,7 @@ let _shT = null;
 function shapesChanged() {
   autosave();
   clearTimeout(_shT);
-  _shT = setTimeout(() => { for (const l of S.project.links) if (S.results[l.id]) analyze(l); }, 900);
+  _shT = setTimeout(() => { requeue(S.project.links, 0); }, 900);
 }
 function bindDrawUi() {
   document.querySelectorAll("#sideTabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));

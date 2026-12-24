@@ -95,14 +95,21 @@ def auto_options(p: Product):
         for lab, ptx, sens in variants:
             if len(opts) >= MAX_AUTO:
                 break
+            # Varyant etiketi veri hizi ise (or. "100 Mbps") kapasite urunun tamami degil o hizdir
+            rate = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*Mbps", lab)
             name = flab + (f" / {lab}" if lab else "")
             opts.append({
                 "id": f"db-{p.id}-{len(opts)}", "kaynak": "DB", "urun_id": p.id, "ad": name,
                 "f_ghz": f, "ptx_dbm": ptx, "gtx_dbi": gain, "grx_dbi": gain, "sens_dbm": sens,
-                "kapasite_mbps": p.capacity_mbps, "kanal_mhz": None,
+                "kapasite_mbps": _f(rate.group(1)) if rate else p.capacity_mbps, "kanal_mhz": None,
                 "notlar": "Urun DB'sinden otomatik. Bos alanlar kaynakta yok; elle girin.",
             })
     return opts
+
+
+def normalize_sens(v):
+    """Alici hassasiyeti (dBm) negatiftir; +80 gibi isaretsiz girilen deger -80 kabul edilir."""
+    return -v if v is not None and v > 0 else v
 
 
 class UserOptions:
@@ -136,6 +143,7 @@ class UserOptions:
         for k in OPTION_FIELDS[1:-1]:
             v = vals[k]
             vals[k] = None if v in (None, "") else float(str(v).replace(",", "."))
+        vals["sens_dbm"] = normalize_sens(vals["sens_dbm"])
         oid = str(opt.get("id") or "")
         with self._con() as c:
             if oid.startswith("u-"):

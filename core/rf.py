@@ -126,6 +126,19 @@ def deygout_loss_db(dist, eff_terrain, h_tx_abs, h_rx_abs, f_ghz, depth=2):
     return rec(0, len(dist) - 1, h_tx_abs, h_rx_abs, 1)
 
 
+def antenna_agl(height_m, ref, ground_m):
+    """Anten yuksekligini zemin ustune (AGL) cevirir. ref: 'agl' veya 'amsl' (deniz seviyesi ustu)."""
+    h = float(height_m)
+    if ref != "amsl":
+        if h < 0:
+            raise ValueError("Anten yuksekligi negatif olamaz.")
+        return h
+    agl = h - float(ground_m)
+    if agl < 0:
+        raise ValueError(f"Anten zemin altinda kaliyor: {h:g} m (deniz seviyesi), zemin {float(ground_m):.1f} m.")
+    return agl
+
+
 # ---------------------------------------------------------------- profil analizi
 @dataclass
 class ProfileResult:

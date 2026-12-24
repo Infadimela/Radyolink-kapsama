@@ -80,3 +80,28 @@ def test_parse_more():
     assert parse_gain_dbi("0.5/1/2 ft (2 ft ≈ 50 dBi, satıcı listesi)") == 50
     assert parse_gain_dbi("60/90/120/180 cm parabol (kazanç belirtilmemiş)") is None
     assert parse_range_km("2.7 (küçük anten) – 3.7 (2 ft) @%99.95") == 3.7
+
+def test_antenna_agl():
+    import pytest
+    from core.rf import antenna_agl
+    assert antenna_agl(20, "agl", 900) == 20
+    assert antenna_agl(20, None, 900) == 20
+    assert antenna_agl(925, "amsl", 900) == 25
+    with pytest.raises(ValueError):
+        antenna_agl(850, "amsl", 900)
+    with pytest.raises(ValueError):
+        antenna_agl(-1, "agl", 900)
+
+def test_group_helpers():
+    from core.group import azimuth_spread_deg, cochannel_groups
+    assert azimuth_spread_deg([350, 10]) == 20
+    assert azimuth_spread_deg([0, 90, 180]) == 180
+    assert azimuth_spread_deg([42]) == 0
+    assert cochannel_groups([("A", 4.7), ("B", 5.2), ("C", 4.7)]) == [["A", "C"]]
+    assert cochannel_groups([("A", 4.7), ("B", 4.72)]) == []
+
+def test_multipoint_products():
+    mp = {p.model.split()[0]: p for p in load_products(DB) if p.multipoint}
+    assert "GRX-8000" in mp and mp["GRX-8000"].raw["cok_nokta_maks"] == 6
+    assert sum(p.model.startswith("ORION") for p in mp.values()) >= 1
+    assert not any("EtherHaul" in p.model for p in mp.values())

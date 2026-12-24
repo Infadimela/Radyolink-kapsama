@@ -26,6 +26,11 @@ def _link_folder(res, link):
     st = STYLE_OF.get(res["status"], "bad")
     desc = (f"Mesafe {res['distance_km']:.2f} km, RSL {res['rsl_dbm']:.1f} dBm, "
             f"fade marji {res['fade_margin_db']:.1f} dB, LOS {'acik' if res['los_clear'] else 'kapali'}")
+    for i, u in enumerate(res.get("urunler") or []):
+        if u:
+            nm = u.get("urun") or f"Urun {i + 1}"
+            desc += f"\n{i + 1}. {nm}: " + (u["error"] if "error" in u else
+                                          f"marj {u['fade_margin_db']:.1f} dB ({u['status']})")
     name = escape(res.get("ad") or "Link")
     return (f"<Folder><name>{name}</name>"
             f"<Placemark><name>{name} - Verici</name><Point><coordinates>{tx['lon']},{tx['lat']},0</coordinates></Point></Placemark>"
