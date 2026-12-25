@@ -37,7 +37,7 @@ def test_hill_blocks():
 def test_budget():
     p = RadioParams(f_ghz=5, ptx_dbm=25, gtx_dbi=23, grx_dbi=23, sens_dbm=-80, misc_loss_db=2, req_fade_margin_db=20)
     lb = link_budget(p, 10000, 0)
-    assert abs(lb.rsl_dbm - (71 - 126.43 - 2)) < 0.05 and lb.status == "IYI"
+    assert abs(lb.rsl_dbm - (71 - 126.43 - 2)) < 0.05 and lb.status == "GOOD"
 
 def test_parse():
     assert abs(parse_freq_ghz("4.4–5.875 GHz (NATO)") - 5.1375) < 1e-6

@@ -59,7 +59,7 @@ def test_api_flow():
     assert any(o["id"] == oid and o["f_ghz"] == 5.8 for o in api.options(pid))
     api.delete_option(oid)
     r = api.analyze(_link())
-    assert r["status"] == "IYI" and r["los_clear"] and 6 < r["distance_km"] < 8
+    assert r["status"] == "GOOD" and r["los_clear"] and 6 < r["distance_km"] < 8
     c = api.coverage(_link(), 5, 8, 10)
     assert len(c["cells"]) == 8 * 9 and c["stats"]["good"] > 50
     k = api.kml_text()
@@ -97,7 +97,7 @@ def test_building_blocks_link():
     assert blk["diffraction_db"] > free["diffraction_db"] + 10
     c = api.coverage(link, 5, 8, 10, bld)
     assert len(c["cells"]) == 72
-    assert "<name>Engeller</name>" in api.kml_text(bld)
+    assert "<name>Obstacles</name>" in api.kml_text(bld)
 
 
 RADIO = ("f_ghz", "ptx_dbm", "gtx_dbi", "grx_dbi", "sens_dbm")
@@ -126,7 +126,7 @@ def test_compare_products():
     api = _api()
     r = api.analyze(_multi_link())
     a, b, c, d = r["urunler"]
-    assert a["status"] == "IYI" and b["status"] == "YOK" and "GRX-8000" in a["urun"]
+    assert a["status"] == "GOOD" and b["status"] == "NO LINK" and "GRX-8000" in a["urun"]
     assert abs(a["fade_margin_db"] - b["fade_margin_db"] - 55) < 1e-6
     assert "gtx_dbi" in c["error"] and d is None
     assert r["aktif"] == 0 and r["fade_margin_db"] == a["fade_margin_db"]
@@ -140,9 +140,9 @@ def test_compare_products():
 def test_kml_follows_project():
     api = _api()
     api.analyze(_multi_link())
-    assert "(IYI)</name>" in api.kml_text(None, ["a"], {"a": 0})
+    assert "(GOOD)</name>" in api.kml_text(None, ["a"], {"a": 0})
     k = api.kml_text(None, ["a"], {"a": 1})
-    assert "(YOK)</name>" in k and "GRX-8000" in k
+    assert "(NO LINK)</name>" in k and "GRX-8000" in k
     import pytest
     with pytest.raises(ValueError):
         api.kml_text(None, [])  # silinen link aktarilmaz
@@ -162,7 +162,7 @@ def test_antenna_heights_amsl():
     try:
         api.analyze(amsl); assert False
     except ValueError as e:
-        assert "zemin altinda" in str(e)
+        assert "below ground" in str(e)
 
 
 def test_positive_sensitivity_rejected():
@@ -171,7 +171,7 @@ def test_positive_sensitivity_rejected():
     try:
         api.analyze(bad); assert False
     except ValueError as e:
-        assert "negatif" in str(e)
+        assert "negative" in str(e)
     oid = api.save_option({"urun_id": 1, "ad": "x", "sens_dbm": "85"})
     assert [o["sens_dbm"] for o in api.options(1) if o["id"] == oid] == [-85]
 
@@ -182,7 +182,7 @@ def test_group_summary():
     for i, (la, lo) in enumerate([(39.95, 32.8), (39.9, 32.86), (39.85, 32.8)]):
         l = _multi_link(id=f"g{i}", grup="G", tx={"lat": la, "lon": lo}, rx=rx)
         l["urunler"][0]["params"]["f_ghz"] = 4.7 if i < 2 else 5.2
-        assert api.analyze(l)["status"] == "IYI"
+        assert api.analyze(l)["status"] == "GOOD"
     s = api.group_summary([{"id": f"g{i}", "ad": f"V{i}", "aktif": 0} for i in range(3)] + [{"id": "yok"}])
     assert s["n"] == 3 and abs(s["spread_deg"] - 180) < 1 and s["cochannel"] == [["V0", "V1"]]
 

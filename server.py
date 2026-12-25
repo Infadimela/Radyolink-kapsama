@@ -30,7 +30,7 @@ def make_handler(api):
             try:
                 args = json.loads(self.rfile.read(n) or b"[]")
                 if name.startswith("_") or not callable(getattr(api, name, None)):
-                    raise AttributeError(f"Bilinmeyen API: {name}")
+                    raise AttributeError(f"Unknown API: {name}")
                 body = {"result": getattr(api, name)(*args)}
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()

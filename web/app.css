@@ -12,7 +12,7 @@ input[type=color] { padding: 0; width: 34px; height: 26px; }
 .spacer { flex: 1; }
 .grow { flex: 1; min-width: 0; }
 .row { display: flex; gap: 5px; align-items: center; margin: 4px 0; }
-.row.small label { display: flex; gap: 3px; align-items: center; }
+.row.small label { display: flex; gap: 3px; align-items: center; white-space: nowrap; } .row.small input { width: 48px; }
 .note { color: #9aa4ae; font-size: 12px; margin: 3px 0; }
 #topbar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: #15181c; border-bottom: 1px solid #333; }
 #topbar label { display: flex; gap: 5px; align-items: center; }
@@ -28,11 +28,11 @@ main { flex: 1; display: flex; min-height: 0; }
 #linkList .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
 #linkList .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #444; }
-.badge.IYI { background: #127a0a; } .badge.MARJINAL { background: #a77800; } .badge.YOK { background: #9b1018; }
+.badge.GOOD { background: #127a0a; } .badge.MARGINAL { background: #a77800; } .badge.NO-LINK { background: #9b1018; }
 .grid2 { display: grid; grid-template-columns: 1fr 90px; gap: 3px 6px; align-items: center; }
 .grid2.wide { grid-template-columns: 190px 340px; }
 .grid2 input.miss { border-color: #e81123; }
-.pt { display: grid; grid-template-columns: 24px 44px 1fr 1fr auto; gap: 4px; align-items: center; margin: 3px 0; }
+.pt { display: grid; grid-template-columns: 24px 76px 1fr 1fr auto; gap: 4px; align-items: center; margin: 3px 0; }
 .pt input { width: 100%; }
 .sym img { width: 22px; height: 22px; display: block; }
 progress { width: 100%; height: 8px; }
@@ -40,7 +40,7 @@ progress { width: 100%; height: 8px; }
 #map { flex: 1; min-height: 0; position: relative; }
 #legend { position: absolute; bottom: 306px; left: 8px; background: rgba(20,22,26,.8); padding: 6px 8px; border-radius: 4px; font-size: 12px; }
 #legend i { display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -2px; opacity: .8; }
-#placeHint { z-index: 5; display: flex; gap: 8px; align-items: center; width: max-content; max-width: 96%; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: #0a64c8; padding: 6px 12px; border-radius: 4px; }
+#placeHint { z-index: 5; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; width: max-content; max-width: 96%; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: #0a64c8; padding: 6px 12px; border-radius: 4px; }
 #bottom { height: 270px; display: flex; border-top: 1px solid #333; background: #15181c; }
 #profileWrap { flex: 1; min-width: 0; }
 #profile { width: 100%; height: 100%; }
@@ -63,9 +63,9 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 #placeHint > * { flex: none; }
 #placeHint label { display: flex; gap: 4px; align-items: center; } #placeHint input { width: 64px; }
 #placeHint .seg { display: flex; } #placeHint .seg button { white-space: nowrap; } #placeHint .seg button.on { background: #fff; color: #0a3c78; }
-#antBox { position: absolute; top: 8px; right: 8px; width: 290px; background: rgba(20,22,26,.92); border: 1px solid #454d57; padding: 6px 10px; border-radius: 4px; }
+#antBox { position: absolute; top: 8px; right: 8px; width: 320px; background: rgba(20,22,26,.92); border: 1px solid #454d57; padding: 6px 10px; border-radius: 4px; }
 #antBox input[type=number] { width: 72px; } #antBox input[type=range] { width: 100%; }
-.ptH { display: grid; grid-template-columns: 1fr 70px 150px; gap: 4px; align-items: center; margin: 0 0 7px 28px; }
+.ptH { display: grid; grid-template-columns: 1fr 62px 132px; gap: 4px; align-items: center; margin: 0 0 7px 28px; }
 .warn { color: #ffb900; }
 .slot { border: 1px solid #343b44; border-radius: 4px; padding: 3px 6px; margin: 4px 0; }
 .slot.on { border-color: #3d8be0; background: #1f2a36; }

@@ -15,6 +15,7 @@ import re
 import sqlite3
 
 from .db import Product, _nums, first_number, is_range, parse_gain_dbi, parse_sensitivity
+from .texts_en import tr
 
 OPTION_FIELDS = ["ad", "f_ghz", "ptx_dbm", "gtx_dbi", "grx_dbi", "sens_dbm",
                  "kapasite_mbps", "kanal_mhz", "notlar"]
@@ -46,7 +47,7 @@ def parse_bands(text):
         return []
     out = []
     for seg in str(text).replace("–", "-").replace("−", "-").split(";"):
-        lab = " ".join(re.findall(r"\(([^)]*)\)", seg))
+        lab = " ".join(tr(x) for x in re.findall(r"\(([^)]*)\)", seg))
         s = re.sub(r"\([^)]*\)", "", seg)
         unit = re.search(r"(GHz|MHz)", s, re.I)
         if not unit:
@@ -77,19 +78,19 @@ CLASS_TARGET_MBPS = {"350M": 350, "2.5G": 2500}
 def mode_options(p: Product):
     """`radyo_modlari` satirlarindan secenekler. `varsayilan`: sinif hedefini karsilayan modlardan
     link butcesi (Tx - hassasiyet) en guclu olan; hicbiri karsilamiyorsa en yuksek kapasiteli."""
-    bands = parse_bands(p.raw.get("frekans_bandi")) or [(None, "frekans kaynakta yok")]
+    bands = parse_bands(p.raw.get("frekans_bandi")) or [(None, "frequency not in source")]
     gain = parse_gain_dbi(p.raw.get("anten_kazanci_dbi"))
     opts = []
     for m in p.modes:
         for f, band in ([(m["f_ghz"], m["bant"])] if m["bant"] else bands):
             kanal, lo, hi = m["kanal_mhz"], m["kapasite_min_mbps"], m["kapasite_max_mbps"]
-            name = " / ".join(x for x in (band, f"{kanal:g} MHz" if kanal else "", m["modulasyon"]) if x)
-            notes = [f"kapasite {lo:g}-{hi:g} Mbps"] if lo != hi else []
+            name = " / ".join(x for x in (tr(band), f"{kanal:g} MHz" if kanal else "", tr(m["modulasyon"])) if x)
+            notes = [f"capacity {lo:g}-{hi:g} Mbps"] if lo != hi else []
             opts.append({
                 "id": f"mod-{p.id}-{f}-{kanal}-{m['modulasyon']}", "kaynak": "DB", "urun_id": p.id, "ad": name,
-                "bant": band, "modulasyon": m["modulasyon"], "varsayilan": False,
+                "bant": tr(band), "modulasyon": tr(m["modulasyon"]), "varsayilan": False,
                 "f_ghz": f, "ptx_dbm": m["ptx_dbm"], "gtx_dbi": gain, "grx_dbi": gain, "sens_dbm": m["sens_dbm"],
-                "kapasite_mbps": lo, "kanal_mhz": kanal, "notlar": "; ".join(notes + [m["kosul"] or ""]).strip("; "),
+                "kapasite_mbps": lo, "kanal_mhz": kanal, "notlar": "; ".join(notes + [tr(m["kosul"]) or ""]).strip("; "),
             })
     target = CLASS_TARGET_MBPS.get(p.sinif)
     usable = [o for o in opts if o["ptx_dbm"] is not None and o["kapasite_mbps"] is not None]
@@ -109,7 +110,7 @@ def auto_options(p: Product):
     # Moda baglanmamis araliktan (or. '-98 ... -67') en zayif uc alinir: her modda guvenli taraf
     s_text = raw.get("alici_hassasiyeti")
     plain_s = max(x for x in _nums(s_text) if x < 0) if is_range(s_text) else parse_sensitivity(s_text)
-    range_note = f"Rx hassasiyeti kaynakta yalnizca aralik ({s_text}); en zayif uc kullanildi. " if is_range(s_text) else ""
+    range_note = f"Rx sensitivity is only a range in the source ({tr(s_text)}); the weakest end is used. " if is_range(s_text) else ""
     pw = labeled_values(raw.get("cikis_gucu_dbm"))
     sn = [(v, lab) for v, lab in labeled_values(raw.get("alici_hassasiyeti")) if v < 0]
     variants = []  # (etiket, ptx, sens)
@@ -127,7 +128,7 @@ def auto_options(p: Product):
     else:
         variants.append(("", first_number(raw.get("cikis_gucu_dbm")),
                          plain_s))
-    bands = parse_bands(raw.get("frekans_bandi")) or [(None, "frekans kaynakta yok")]
+    bands = parse_bands(raw.get("frekans_bandi")) or [(None, "frequency not in source")]
     gain = parse_gain_dbi(raw.get("anten_kazanci_dbi"))
     opts = []
     for f, flab in bands:
@@ -136,14 +137,14 @@ def auto_options(p: Product):
                 break
             # Varyant etiketi veri hizi ise (or. "100 Mbps") kapasite urunun tamami degil o hizdir
             rate = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*Mbps", lab)
-            name = flab + (f" / {lab}" if lab else "")
+            name = flab + (f" / {tr(lab)}" if lab else "")
             opts.append({
                 "id": f"db-{p.id}-{len(opts)}", "kaynak": "DB", "urun_id": p.id, "ad": name,
                 "f_ghz": f, "ptx_dbm": ptx, "gtx_dbi": gain, "grx_dbi": gain, "sens_dbm": sens,
                 # Etiket modulasyon ise ('QPSK') urunun en yuksek kapasitesi o moda ait degildir
                 "kapasite_mbps": _f(rate.group(1)) if rate else None if re.search(r"QAM|PSK", lab) else p.capacity_mbps,
                 "kanal_mhz": None,
-                "notlar": range_note + "Urun DB'sinden otomatik. Bos alanlar kaynakta yok; elle girin.",
+                "notlar": range_note + "Automatic from the product DB. Empty fields are not in the source; enter them by hand.",
             })
     return opts
 

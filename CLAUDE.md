@@ -1,6 +1,7 @@
 # Radyolink Kapsama Analizi – Claude Code notları
 
-- Kullanıcı Türkçe çalışır; arayüz metinleri ve yorumlar Türkçe (kodda ASCII, README'de Türkçe karakter).
+- Arayüz dili İngilizcedir (v0.6'dan beri, kullanıcı isteği): arayüz, hata mesajları, KML ve README İngilizce. Kod yorumları ve iç alan adları Türkçe (ASCII) kalır.
+- Ürün DB metinleri Türkçedir; gösterimde `core/texts_en.py` ile çevrilir (ayrıştırma Türkçe kaynak metinle yapılır, seçenek kimlikleri çevrilmez). DB'ye metin eklenince çevirisini de ekleyin; `tests/test_texts.py` eksikleri bildirir.
 - Hedef: Windows tek dosya exe (PyInstaller, `build_exe.bat`). Python 3.12 + pywebview (WebView2) penceresinde CesiumJS arayüzü (web/). Arayüz /api/<metot> ile api.Api'yi çağırır (server.py).
 - Hesap çekirdeği `core/` altında, arayüzden bağımsızdır; yeni hesaplar için `tests/test_core.py`'ye test ekleyin.
 - Testler: `python -m pytest -q tests`. Arayüzü denemek için: `python tools/fetch_cesium.py` sonra `python main.py --browser`.

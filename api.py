@@ -21,9 +21,10 @@ from core.kml import coverage_kml_multi, links_kml, shapes_folder
 from core.obstacles import Obstacles
 from core.options import UserOptions, auto_options
 from core.rf import RadioParams, analyze_profile, antenna_agl, bearing_deg, destination, link_budget
+from core.texts_en import tr
 from core.tiles import imagery_config
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 PARAM_KEYS = list(RadioParams().__dict__.keys())
 
 
@@ -74,9 +75,9 @@ class Api:
                 continue
             kw[k] = float(str(v).replace(",", "."))
         if missing:
-            raise ValueError("Eksik parametre: " + ", ".join(missing))
+            raise ValueError("Missing parameter: " + ", ".join(missing))
         if kw["sens_dbm"] >= 0:
-            raise ValueError(f"Rx hassasiyeti negatif olmali (ornek -80 dBm), girilen: {kw['sens_dbm']:g}")
+            raise ValueError(f"Rx sensitivity must be negative (for example -80 dBm), entered: {kw['sens_dbm']:g}")
         return RadioParams(**kw)
 
     def _active_slot(self, link):
@@ -146,17 +147,17 @@ class Api:
         for p in load_products(self._settings["db_path"]):
             if p.id == int(pid):
                 return p
-        raise ValueError(f"Urun bulunamadi: {pid}")
+        raise ValueError(f"Product not found: {pid}")
 
     def product_info(self, pid):
         p = self._product(pid)
         return {"label": p.label,
-                "fields": [[lab, p.raw.get(col) if p.raw.get(col) not in (None, "") else "(kaynakta yok)"]
+                "fields": [[lab, tr(p.raw.get(col)) if p.raw.get(col) not in (None, "") else "(not in source)"]
                            for lab, col in INFO_FIELDS],
-                "modlar": [[m["bant"], m["kanal_mhz"], m["modulasyon"], m["ptx_dbm"], m["sens_dbm"],
+                "modlar": [[tr(m["bant"]), m["kanal_mhz"], tr(m["modulasyon"]), m["ptx_dbm"], m["sens_dbm"],
                             m["kapasite_min_mbps"], m["kapasite_max_mbps"]] for m in p.modes],
                 "mod_kaynak": sorted({m["kaynak_url"] for m in p.modes}),
-                "mod_kosul": sorted({m["kosul"] for m in p.modes if m["kosul"]})}
+                "mod_kosul": sorted({tr(m["kosul"]) for m in p.modes if m["kosul"]})}
 
     def options(self, pid):
         p = self._product(pid)
@@ -219,7 +220,7 @@ class Api:
             out.append(r)
         ok = [i for i, r in enumerate(out) if r and "error" not in r]
         if not ok:
-            raise first_error or ValueError("Once en az bir urun secin veya radyo parametrelerini girin.")
+            raise first_error or ValueError("Choose at least one product or enter the radio parameters first.")
         act = int(link.get("aktif") or 0)
         act = act if act in ok else ok[0]
         res = {**out[act], "aktif": act, "urunler": out}
@@ -230,7 +231,7 @@ class Api:
         try:
             return self._product(pid).label
         except (ValueError, OSError):
-            return f"Urun {pid}"
+            return f"Product {pid}"
 
     def _analyze_one(self, link, p, source, dist, elev, oh, ot):
         h_tx = antenna_agl(p.h_tx_agl, link.get("h_tx_ref"), elev[0])
@@ -296,7 +297,7 @@ class Api:
             ground = 0.0
             if link.get(ref) == "amsl":
                 if not end:
-                    raise ValueError("Alici yuksekligi deniz seviyesine gore girildi; once aliciyi yerlestirin.")
+                    raise ValueError("The receiver height is set above sea level; place the receiver first.")
                 ground = float(self.provider().points([(float(end["lat"]), float(end["lon"]))])[0])
             setattr(p, key, antenna_agl(getattr(p, key), link.get(ref), ground))
         self._cancel = False
@@ -349,7 +350,7 @@ class Api:
             links.append((link, {**res, **r} if r and "error" not in r else res))
         covs = [v for _, v in keep(self._coverage)]
         if not links and not covs and not shapes:
-            raise ValueError("Once en az bir link, kapsama analizi veya cizim yapin.")
+            raise ValueError("Run at least one link or coverage analysis, or add a drawing first.")
         return coverage_kml_multi(links, covs, extra=shapes_folder(shapes or []))
 
     def save_text_file(self, name, text, kind="KML"):
@@ -373,7 +374,7 @@ class Api:
         if not self._window:
             return None
         import webview
-        r = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Radyolink proje (*.json)",))
+        r = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Radio link project (*.json)",))
         if not r:
             return None
         with open(r[0], encoding="utf-8") as f:
