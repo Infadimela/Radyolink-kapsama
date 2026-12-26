@@ -15,4 +15,4 @@ pyinstaller --noconfirm --onefile --windowed --name RadyolinkKapsama ^
 dist\RadyolinkKapsama.exe --selftest selftest.txt
 type selftest.txt
 echo.
-echo Hazir: dist\RadyolinkKapsama.exe
+echo Ready: dist\RadyolinkKapsama.exe

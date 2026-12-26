@@ -131,11 +131,11 @@ def antenna_agl(height_m, ref, ground_m):
     h = float(height_m)
     if ref != "amsl":
         if h < 0:
-            raise ValueError("Anten yuksekligi negatif olamaz.")
+            raise ValueError("Antenna height cannot be negative.")
         return h
     agl = h - float(ground_m)
     if agl < 0:
-        raise ValueError(f"Anten zemin altinda kaliyor: {h:g} m (deniz seviyesi), zemin {float(ground_m):.1f} m.")
+        raise ValueError(f"Antenna is below ground: {h:g} m (above sea level), ground is at {float(ground_m):.1f} m.")
     return agl
 
 
@@ -217,9 +217,9 @@ def link_budget(p: RadioParams, distance_m: float, diffraction_db: float) -> Lin
     rsl = eirp + p.grx_dbi - fs - diffraction_db - p.misc_loss_db
     fm = rsl - p.sens_dbm
     if fm >= p.req_fade_margin_db:
-        st = "IYI"
+        st = "GOOD"
     elif fm >= 0:
-        st = "MARJINAL"
+        st = "MARGINAL"
     else:
-        st = "YOK"
+        st = "NO LINK"
     return LinkBudget(distance_m, fs, diffraction_db, eirp, rsl, fm, st)

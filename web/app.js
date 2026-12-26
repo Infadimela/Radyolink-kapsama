@@ -14,23 +14,23 @@ async function call(name, ...args) {
 
 // ------------------------------------------------------------------ durum
 const PARAMS = [
-  ["f_ghz", "Frekans (GHz)", ""], ["ptx_dbm", "Tx gücü (dBm)", ""],
-  ["gtx_dbi", "Tx anten (dBi)", ""], ["grx_dbi", "Rx anten (dBi)", ""],
-  ["sens_dbm", "Rx hassasiyet (dBm)", ""], ["misc_loss_db", "Ek kayıp (dB)", 2],
-  ["req_fade_margin_db", "Gerekli fade marjı (dB)", 20], ["k_factor", "k faktörü", 1.333],
-  ["clutter_m", "Engel/bitki örtüsü (m)", 0],
+  ["f_ghz", "Frequency (GHz)", ""], ["ptx_dbm", "Tx power (dBm)", ""],
+  ["gtx_dbi", "Tx antenna (dBi)", ""], ["grx_dbi", "Rx antenna (dBi)", ""],
+  ["sens_dbm", "Rx sensitivity (dBm)", ""], ["misc_loss_db", "Extra loss (dB)", 2],
+  ["req_fade_margin_db", "Required fade margin (dB)", 20], ["k_factor", "k factor", 1.333],
+  ["clutter_m", "Obstacles/vegetation (m)", 0],
 ];
 const PRODUCT_KEYS = ["f_ghz", "ptx_dbm", "gtx_dbi", "grx_dbi", "sens_dbm"];
 const N_SLOTS = 4;               // bir linkte karsilastirilabilen urun sayisi
 const HUB_KEYS = ["grx_dbi", "sens_dbm"]; // grupta bazin (ortak alicinin) degerleri
 const H_DEFAULT = { tx: 20, rx: 10 };
 const OPTION_FIELDS = [
-  ["ad", "Seçenek adı"], ["f_ghz", "Frekans (GHz)"], ["ptx_dbm", "Tx gücü (dBm)"],
-  ["gtx_dbi", "Tx anten (dBi)"], ["grx_dbi", "Rx anten (dBi)"], ["sens_dbm", "Rx hassasiyet (dBm)"],
-  ["kapasite_mbps", "Kapasite (Mbps)"], ["kanal_mhz", "Kanal genişliği (MHz)"], ["notlar", "Notlar"],
+  ["ad", "Option name"], ["f_ghz", "Frequency (GHz)"], ["ptx_dbm", "Tx power (dBm)"],
+  ["gtx_dbi", "Tx antenna (dBi)"], ["grx_dbi", "Rx antenna (dBi)"], ["sens_dbm", "Rx sensitivity (dBm)"],
+  ["kapasite_mbps", "Capacity (Mbps)"], ["kanal_mhz", "Channel width (MHz)"], ["notlar", "Notes"],
 ];
 const PALETTE = ["#ffcc00", "#00e5ff", "#ff6ec7", "#7cff4f", "#ff8c1a", "#b388ff", "#ffffff", "#4fc3f7"];
-const STATUS_COLOR = { IYI: "#16c60c", MARJINAL: "#ffb900", YOK: "#e81123" };
+const STATUS_COLOR = { GOOD: "#16c60c", MARGINAL: "#ffb900", "NO LINK": "#e81123" };
 
 const S = {
   cfg: null, viewer: null, tileset: null, products: [], opts: {}, project: { version: 2, links: [], gruplar: [], shapes: [] },
@@ -41,10 +41,10 @@ const SHAPE_DEFAULTS = {
   bitki: { cizgi_renk: "#2e7d32", dolgu_renk: "#4caf50", dolgu_opak: 0.35, yukselt: false },
   bina: { cizgi_renk: "#ff5252", dolgu_renk: "#9e9e9e", dolgu_opak: 0.6, yukselt: true },
 };
-const SHAPE_NAMES = { serbest: "Serbest", kare: "Kare", dikdortgen: "Dikdörtgen", altigen: "Altıgen" };
+const SHAPE_NAMES = { serbest: "free shape", kare: "square", dikdortgen: "rectangle", altigen: "hexagon" };
 
 function setMsg(t, err) { const m = $("stMsg"); m.textContent = t || ""; m.style.color = err ? "#ff6b6b" : ""; }
-function fail(e) { console.error(e); setMsg("Hata: " + (e.message || e), true); }
+function fail(e) { console.error(e); setMsg("Error: " + (e.message || e), true); }
 function uid() { return "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function num(v) { if (v === null || v === undefined || v === "") return null; const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? null : n; }
 function byId(id) { return S.project.links.find((l) => l.id === id) || null; }
@@ -54,7 +54,7 @@ function members(gid) { return S.project.links.filter((l) => l.grup === gid); }
 function affected(link, which) { return which === "rx" && link.grup ? members(link.grup) : [link]; }
 function slotOf(link) { return link.urunler[link.aktif]; }
 function activeRes(link) { const u = S.results[link.id]?.urunler[link.aktif]; return u && !u.error ? u : null; }
-function hText(link, which) { const v = link.params[`h_${which}_agl`]; return `${v === "" || v == null ? "?" : v} m${link[`h_${which}_ref`] === "amsl" ? " DS" : ""}`; }
+function hText(link, which) { const v = link.params[`h_${which}_agl`]; return `${v === "" || v == null ? "?" : v} m${link[`h_${which}_ref`] === "amsl" ? " ASL" : ""}`; }
 function cur() { return S.project.links.find((l) => l.id === S.sel) || null; }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
@@ -131,7 +131,7 @@ async function initMap() {
       scene.primitives.add(S.tileset);
       scene.globe.show = false;
     } else if (m.terrain !== "none") {
-      setMsg("Seçilen harita arazisi için anahtar/token eksik; düz küre kullanılıyor.", true);
+      setMsg("The key/token for the selected map terrain is missing; using a flat globe.", true);
     }
   } catch (e) { fail(e); }
 
@@ -213,10 +213,10 @@ function bindMapEvents() {
     const pk = scene.pick(e.position);
     const shp = pk && pk.id && pk.id._shape;
     if (shp) { showTab("draw"); selectShape(shp); }
-    $("stDem").textContent = "DEM sorgulanıyor…";
+    $("stDem").textContent = "Looking up elevation…";
     call("elevation", lat, lon).then((r) => {
-      $("stDem").textContent = r.error ? "DEM: " + r.error
-        : `Tıklanan nokta ${lat.toFixed(5)}, ${lon.toFixed(5)} · DEM yüksekliği ${r.elevation.toFixed(1)} m (${r.source})`;
+      $("stDem").textContent = r.error ? "Elevation: " + r.error
+        : `Clicked point ${lat.toFixed(5)}, ${lon.toFixed(5)} · ground elevation ${r.elevation.toFixed(1)} m (${r.source})`;
     }).catch(fail);
   }, C.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -225,14 +225,14 @@ function bindMapEvents() {
     if (!pending) return;
     const pos = pending; pending = null;
     const c = pickGround(pos);
-    if (!c) { $("stCursor").textContent = "İmleç: -"; return; }
+    if (!c) { $("stCursor").textContent = "Cursor: -"; return; }
     const g = C.Cartographic.fromCartesian(c);
-    let hTxt = "harita arazisi yok";
+    let hTxt = "no map terrain";
     if (hasTerrain()) {
       const hh = S.tileset && S.tileset.show ? g.height : scene.globe.getHeight(g);
-      if (hh !== undefined) hTxt = `harita yüksekliği ${(hh / (scene.verticalExaggeration || 1)).toFixed(0)} m`;
+      if (hh !== undefined) hTxt = `map elevation ${(hh / (scene.verticalExaggeration || 1)).toFixed(0)} m`;
     }
-    $("stCursor").textContent = `İmleç: ${C.Math.toDegrees(g.latitude).toFixed(5)}, ${C.Math.toDegrees(g.longitude).toFixed(5)} · ${hTxt}`;
+    $("stCursor").textContent = `Cursor: ${C.Math.toDegrees(g.latitude).toFixed(5)}, ${C.Math.toDegrees(g.longitude).toFixed(5)} · ${hTxt}`;
   });
 }
 
@@ -277,8 +277,8 @@ function applyElevLayer() {
   const g = S.viewer.scene.globe;
   const mode = $("elevLayer").value;
   const step = Math.max(5, num($("contourStep").value) || 50);
-  if (mode !== "none" && !hasTerrain()) setMsg("Kontur/renk katmanı için Ayarlar > Harita arazisi seçin (şu an düz küre).", true);
-  if (mode !== "none" && S.tileset && S.tileset.show) setMsg("Kontur/renk katmanı Google 3D modelinde görünmez; 2D moda geçin.", true);
+  if (mode !== "none" && !hasTerrain()) setMsg("For the contour/colour layer, choose a source in Settings > Map terrain (currently a flat globe).", true);
+  if (mode !== "none" && S.tileset && S.tileset.show) setMsg("The contour/colour layer does not show on the Google 3D model; switch to 2D.", true);
   const [lo, hi] = elevRange();
   if (mode === "none") { g.material = undefined; return; }
   if (mode === "contour") {
@@ -326,7 +326,7 @@ function drawLink(link) {
     const renk = grp ? "#ffffff" : link.renk;
     if (!p) { if (E[which]) { v.entities.remove(E[which]); E[which] = null; } continue; }
     const pos = C.Cartesian3.fromDegrees(p.lon, p.lat);
-    const text = `${grp ? grp.ad : link.ad || "Link"} · ${which === "tx" ? "Verici" : grp ? "Ortak alıcı" : "Alıcı"} (${hText(link, which)})`.replace(/^(Verici \d+) · Verici/, "$1");
+    const text = `${grp ? grp.ad : link.ad || "Link"} · ${which === "tx" ? "Transmitter" : grp ? "Shared receiver" : "Receiver"} (${hText(link, which)})`.replace(/^((?:Transmitter|Verici) \d+) · Transmitter/, "$1");
     if (!E[which]) {
       E[which] = v.entities.add({
         position: pos,
@@ -401,24 +401,24 @@ function drawCoverage(id, cells) {
 }
 async function runCoverage() {
   const link = cur(); if (!link) return;
-  if (!link.tx) return setMsg("Önce vericiyi yerleştirin.", true);
+  if (!link.tx) return setMsg("Place the transmitter first.", true);
   link.cov = { r: $("covR").value, az: $("covAz").value, n: $("covN").value };
   $("btnCov").disabled = true;
-  setMsg("Kapsama hesaplanıyor…");
+  setMsg("Calculating coverage…");
   const timer = setInterval(() => call("progress").then((p) => { $("covProg").value = p.value; }).catch(() => {}), 600);
   try {
     const r = await call("coverage", link, num(link.cov.r), parseInt(link.cov.az, 10), parseInt(link.cov.n, 10), S.project.shapes);
     drawCoverage(link.id, r.cells);
     const s = r.stats;
-    setMsg(`${link.ad}: kapsama ${r.cancelled ? "(durduruldu) " : ""}iyi %${s.good.toFixed(0)}, marjinal %${s.marg.toFixed(0)}, yok %${s.bad.toFixed(0)}`);
+    setMsg(`${link.ad}: coverage ${r.cancelled ? "(stopped) " : ""}good ${s.good.toFixed(0)}%, marginal ${s.marg.toFixed(0)}%, none ${s.bad.toFixed(0)}%`);
     $("covProg").value = 1;
   } catch (e) { fail(e); } finally { clearInterval(timer); $("btnCov").disabled = false; autosave(); }
 }
 
 // ------------------------------------------------------------------ analiz
 async function analyze(link) {
-  if (!link.tx || !link.rx) { setMsg("Verici ve alıcıyı yerleştirin.", true); return null; }
-  setMsg(`${link.ad}: profil alınıyor…`);
+  if (!link.tx || !link.rx) { setMsg("Place the transmitter and the receiver.", true); return null; }
+  setMsg(`${link.ad}: getting the terrain profile…`);
   S.auto.add(link.id); // bundan sonraki degisikliklerde otomatik yenilenir
   const seq = (S.seq[link.id] = (S.seq[link.id] || 0) + 1);
   const stale = () => S.seq[link.id] !== seq || byId(link.id) !== link;
@@ -428,7 +428,7 @@ async function analyze(link) {
     S.results[link.id] = res;
     refreshResult(link);
     const a = activeRes(link);
-    setMsg(a ? `${link.ad}: ${a.status}, fade marjı ${a.fade_margin_db.toFixed(1)} dB` : `${link.ad}: seçili ürün hesaplanamadı`, !a);
+    setMsg(a ? `${link.ad}: ${a.status}, fade margin ${a.fade_margin_db.toFixed(1)} dB` : `${link.ad}: the selected product could not be calculated`, !a);
     if ($("elevLayer").value !== "none") applyElevLayer();
     autosave();
     return res;
@@ -460,7 +460,7 @@ function requeue(links, delay = 500) {
   }, delay);
 }
 
-function badge(st) { return st ? `<span class="badge ${st}">${st}</span>` : ""; }
+function badge(st) { return st ? `<span class="badge ${st.replace(" ", "-")}">${st}</span>` : ""; }
 function prodLabel(pid) { return S.products.find((p) => p.id === pid)?.label || ""; }
 function shortLabel(pid) { return prodLabel(pid).replace(/^\[[^\]]*\]\s*/, ""); }
 function compareTable(link, all) {
@@ -469,14 +469,14 @@ function compareTable(link, all) {
   const rows = all.urunler.map((u, i) => {
     if (!u) return "";
     const s = link.urunler[i], opt = (S.opts[s.urun_id] || []).find((o) => o.id === s.secenek_id);
-    const name = `${i + 1}. ${esc(shortLabel(s.urun_id) || "Elle girilen")}<br><small class="note">${esc(opt ? opt.ad : "")}</small>`;
+    const name = `${i + 1}. ${esc(shortLabel(s.urun_id) || "Entered by hand")}<br><small class="note">${esc(opt ? opt.ad : "")}</small>`;
     const cells = u.error ? `<td class="l warn" colspan="6">${esc(u.error)}</td>`
       : `<td>${u.f_ghz}</td><td>${opt?.kapasite_mbps ?? "-"}</td><td>${u.rsl_dbm.toFixed(1)}</td><td>${u.sens_dbm}</td>
          <td>${u.fade_margin_db === best ? "★ " : ""}${u.fade_margin_db.toFixed(1)}</td><td>${badge(u.status)}</td>`;
     return `<tr class="pick ${i === link.aktif ? "on" : ""}" data-slot="${i}"><td class="l">${name}</td>${cells}</tr>`;
   }).join("");
-  return `<div class="cap">Ürün karşılaştırması · ${esc(link.ad)} (★ en yüksek marj; satıra tıklayınca haritada o ürün gösterilir)</div>
-    <table><tr><th class="l">Ürün</th><th>GHz</th><th>Mbps</th><th>RSL</th><th>Hass.</th><th>Marj dB</th><th>Durum</th></tr>${rows}</table>`;
+  return `<div class="cap">Product comparison · ${esc(link.ad)} (★ highest margin; click a row to show that product on the map)</div>
+    <table><tr><th class="l">Product</th><th>GHz</th><th>Mbps</th><th>RSL</th><th>Sens.</th><th>Margin dB</th><th>Status</th></tr>${rows}</table>`;
 }
 function groupTable(link) {
   const g = groupOf(link);
@@ -484,44 +484,44 @@ function groupTable(link) {
     const u = activeRes(l);
     return `<tr class="pick ${l === link ? "on" : ""}" data-link="${l.id}"><td class="l">${esc(l.ad)}</td>` + (u
       ? `<td>${u.distance_km.toFixed(2)}</td><td>${u.az_rx_tx.toFixed(0)}°</td><td>${u.rsl_dbm.toFixed(1)}</td><td>${u.fade_margin_db.toFixed(1)}</td><td>${badge(u.status)}</td></tr>`
-      : `<td class="l note" colspan="5">sonuç yok</td></tr>`);
+      : `<td class="l note" colspan="5">no result</td></tr>`);
   }).join("");
-  return `<div class="cap">${esc(g.ad)}: ${members(g.id).length} verici → tek alıcı · Ürün ${link.aktif + 1}: ${esc(shortLabel(slotOf(link).urun_id) || "-")}</div>
-    <table><tr><th class="l">Verici</th><th>km</th><th>Bazdan yön</th><th>RSL</th><th>Marj dB</th><th>Durum</th></tr>${rows}</table><div id="grpNotes" class="cap"></div>`;
+  return `<div class="cap">${esc(g.ad)}: ${members(g.id).length} transmitter${members(g.id).length === 1 ? "" : "s"} → one receiver · Product ${link.aktif + 1}: ${esc(shortLabel(slotOf(link).urun_id) || "-")}</div>
+    <table><tr><th class="l">Transmitter</th><th>km</th><th>Bearing from base</th><th>RSL</th><th>Margin dB</th><th>Status</th></tr>${rows}</table><div id="grpNotes" class="cap"></div>`;
 }
 async function fillGroupNotes(link) {
   const ms = members(link.grup), notes = [];
   const p = S.products.find((x) => x.id === slotOf(link).urun_id);
-  if (p && !p.cok_nokta) notes.push("Bu ürünün kaynağında çok nokta (PMP) desteği yazmıyor.");
-  if (p?.cok_nokta_maks && ms.length > p.cok_nokta_maks) notes.push(`Bu ürün bir merkeze en çok ${p.cok_nokta_maks} uç destekler; grupta ${ms.length} verici var.`);
+  if (p && !p.cok_nokta) notes.push("This product's source does not state multipoint (PMP) support.");
+  if (p?.cok_nokta_maks && ms.length > p.cok_nokta_maks) notes.push(`This product supports at most ${p.cok_nokta_maks} stations per base; the group has ${ms.length} transmitters.`);
   try {
     const s = await call("group_summary", ms.map((l) => ({ id: l.id, ad: l.ad, aktif: l.aktif })));
     if (cur() !== link || !$("grpNotes")) return;
-    if (s.n > 1) notes.push(`Vericiler bazdan ${s.spread_deg.toFixed(0)}° açıya yayılıyor; Rx anteni bu açıyı kapsamalı (ya da yön başına ayrı anten).`);
-    s.cochannel.forEach((c) => notes.push(`Aynı frekans: ${c.join(", ")}. Karşılıklı girişim hesaba katılmaz; TDMA veya ayrı kanal gerekir.`));
+    if (s.n > 1) notes.push(`The transmitters are spread over ${s.spread_deg.toFixed(0)}° as seen from the base; the Rx antenna must cover that angle (or use one antenna per direction).`);
+    s.cochannel.forEach((c) => notes.push(`Same frequency: ${c.join(", ")}. Interference between them is not calculated; TDMA or separate channels are needed.`));
   } catch (e) { fail(e); return; }
   $("grpNotes").innerHTML = notes.map((n) => `⚠ ${esc(n)}`).join("<br>");
 }
 function showResult(link) {
   const box = $("result"), all = S.results[link.id];
   let html = link.grup ? groupTable(link) : "";
-  if (!all) html += `<div class="cap">${esc(link.ad)} henüz analiz edilmedi. "Link analizi"ne basın.</div>`;
+  if (!all) html += `<div class="cap">${esc(link.ad)} has not been analysed yet. Click "Link analysis".</div>`;
   else html += compareTable(link, all);
   const res = activeRes(link);
-  if (all && !res) html += `<div class="cap warn">Seçili ürün hesaplanamadı; profil ${all.aktif + 1}. ürüne ait.</div>`;
+  if (all && !res) html += `<div class="cap warn">The selected product could not be calculated; the profile belongs to product ${all.aktif + 1}.</div>`;
   if (res) {
     html += `<pre>${esc(`${link.ad}  →  ${res.status}
-Yükseklik kaynağı: ${res.source}
-Mesafe: ${res.distance_km.toFixed(2)} km · azimut Tx→Rx ${res.az_tx_rx.toFixed(1)}°
-Görüş hattı (LOS): ${res.los_clear ? "AÇIK" : "KAPALI"}
-Min F1 açıklığı: %${res.clearance_pct === null ? "-" : res.clearance_pct.toFixed(0)} (kriter ≥ %60) @ ${res.worst_km.toFixed(2)} km
-FSPL ${res.fspl_db.toFixed(1)} dB · kırınım ${res.diffraction_db.toFixed(1)} dB · ek ${res.misc_db.toFixed(1)} dB
+Elevation source: ${res.source}
+Distance: ${res.distance_km.toFixed(2)} km · bearing Tx→Rx ${res.az_tx_rx.toFixed(1)}°
+Line of sight (LOS): ${res.los_clear ? "CLEAR" : "BLOCKED"}
+Min F1 clearance: ${res.clearance_pct === null ? "-" : res.clearance_pct.toFixed(0) + "%"} (criterion ≥ 60%) @ ${res.worst_km.toFixed(2)} km
+FSPL ${res.fspl_db.toFixed(1)} dB · diffraction ${res.diffraction_db.toFixed(1)} dB · extra ${res.misc_db.toFixed(1)} dB
 EIRP ${res.eirp_dbm.toFixed(1)} dBm
-RSL ${res.rsl_dbm.toFixed(1)} dBm (hassasiyet ${res.sens_dbm} dBm)
-Fade marjı ${res.fade_margin_db.toFixed(1)} dB (gerekli ${res.req_fm_db})
-Tx: zemin ${res.tx_ground.toFixed(0)} m + anten ${res.h_tx_agl.toFixed(1)} m = ${res.tx_abs.toFixed(0)} m
-Rx: zemin ${res.rx_ground.toFixed(0)} m + anten ${res.h_rx_agl.toFixed(1)} m = ${res.rx_abs.toFixed(0)} m
-Engel (çizim) üzerindeki profil noktası: ${res.obstacle_points}`)}</pre>`;
+RSL ${res.rsl_dbm.toFixed(1)} dBm (sensitivity ${res.sens_dbm} dBm)
+Fade margin ${res.fade_margin_db.toFixed(1)} dB (required ${res.req_fm_db})
+Tx: ground ${res.tx_ground.toFixed(0)} m + antenna ${res.h_tx_agl.toFixed(1)} m = ${res.tx_abs.toFixed(0)} m
+Rx: ground ${res.rx_ground.toFixed(0)} m + antenna ${res.h_rx_agl.toFixed(1)} m = ${res.rx_abs.toFixed(0)} m
+Profile points on obstacles (drawings): ${res.obstacle_points}`)}</pre>`;
   }
   box.innerHTML = html;
   box.querySelectorAll("tr[data-slot]").forEach((tr) => (tr.onclick = () => setActiveSlot(link, +tr.dataset.slot)));
@@ -534,7 +534,7 @@ function drawProfile(res) {
   const svg = $("profile");
   const W = svg.clientWidth || 800, H = svg.clientHeight || 230;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  if (!res) { svg.innerHTML = `<text x="20" y="30" fill="#888">Arazi profili burada görünecek</text>`; return; }
+  if (!res) { svg.innerHTML = `<text x="20" y="30" fill="#888">The terrain profile will appear here</text>`; return; }
   const P = res.profile, n = P.d_km.length;
   const up = P.los.map((v, i) => v + P.f1[i]), lo = P.los.map((v, i) => v - P.f1[i]), l60 = P.los.map((v, i) => v - 0.6 * P.f1[i]);
   const ymin = Math.min(...P.eff, ...lo) - 15, ymax = Math.max(...P.eff, ...up) + 15;
@@ -566,10 +566,10 @@ function drawProfile(res) {
     <path d="${path(l60)}" stroke="#e74c3c" fill="none" stroke-dasharray="2 3"/>
     <path d="${path(P.los)}" stroke="${STATUS_COLOR[res.status]}" stroke-width="2" fill="none"/>
     <circle cx="${xs(P.d_km[wi])}" cy="${ys(P.eff[wi])}" r="5" fill="none" stroke="#ff4040" stroke-width="2"/>
-    <text x="${ml}" y="14" fill="#ddd" font-size="12">Arazi profili · f=${res.f_ghz} GHz · k=${(+res.k).toFixed(2)}</text>
+    <text x="${ml}" y="14" fill="#ddd" font-size="12">Profile · ${res.f_ghz} GHz · k=${(+res.k).toFixed(2)}</text>
     <text x="${W - mr}" y="${H - 10}" fill="#9aa" font-size="11" text-anchor="end">km</text>
     <text x="6" y="${mt + 4}" fill="#9aa" font-size="11">m</text>
-    <text x="${W - mr}" y="14" fill="#9aa" font-size="11" text-anchor="end">— LOS  - - 1. Fresnel  ··· %60 F1  ○ en kritik nokta  <tspan fill="#2e9e3a">■</tspan> bitki  <tspan fill="#9e9e9e">■</tspan> bina</text>`;
+    <text x="${W - mr}" y="14" fill="#9aa" font-size="11" text-anchor="end">— LOS  - - 1st Fresnel  ··· 60% F1  ○ critical point  <tspan fill="#2e9e3a">■</tspan> vegetation  <tspan fill="#9e9e9e">■</tspan> building</text>`;
 }
 
 // ------------------------------------------------------------------ liste / editor
@@ -580,8 +580,8 @@ function renderList() {
     const li = document.createElement("li");
     li.className = (l.id === S.sel ? "sel " : "") + (l.grup ? "sub" : "");
     const names = l.urunler.map((s) => prodLabel(s.urun_id)).filter(Boolean);
-    const sub = prodLabel(slotOf(l).urun_id) || names[0] || "ürün seçilmedi";
-    li.innerHTML = `<span class="dot" style="background:${esc(l.renk)}"></span><span class="nm" title="${esc(names.join("\n"))}">${esc(l.ad)}<br><small class="note">${esc(sub)}${names.length > 1 ? ` (+${names.length - 1} ürün)` : ""}</small></span>${badge(activeRes(l)?.status)}`;
+    const sub = prodLabel(slotOf(l).urun_id) || names[0] || "no product selected";
+    li.innerHTML = `<span class="dot" style="background:${esc(l.renk)}"></span><span class="nm" title="${esc(names.join("\n"))}">${esc(l.ad)}<br><small class="note">${esc(sub)}${names.length > 1 ? ` (+${names.length - 1} more)` : ""}</small></span>${badge(activeRes(l)?.status)}`;
     li.onclick = () => selectLink(l.id);
     ul.appendChild(li);
   };
@@ -590,7 +590,7 @@ function renderList() {
     const ms = members(g.id);
     const li = document.createElement("li");
     li.className = "grp";
-    li.innerHTML = `<span class="nm"><b>${esc(g.ad)}</b> <small class="note">${ms.length} verici → tek alıcı</small></span><button title="Bu alıcıya verici ekle">+ Verici</button>`;
+    li.innerHTML = `<span class="nm"><b>${esc(g.ad)}</b> <small class="note">${ms.length} transmitter${ms.length === 1 ? "" : "s"} → one receiver</small></span><button title="Add a transmitter to this receiver">+ Transmitter</button>`;
     li.querySelector("button").onclick = () => addTx(g.id);
     ul.appendChild(li);
     ms.forEach(item);
@@ -612,15 +612,15 @@ function buildParamGrid() {
     };
     if (k === "sens_dbm") i.onchange = () => {
       const v = num(i.value);
-      if (v > 0) { i.value = -v; i.oninput(); setMsg(`Rx hassasiyeti negatif olmalı: +${v} yerine -${v} dBm kullanıldı.`, true); }
+      if (v > 0) { i.value = -v; i.oninput(); setMsg(`Rx sensitivity must be negative: used -${v} dBm instead of +${v}.`, true); }
     };
     $(own ? "paramGrid" : "commonGrid").append(l, i);
   }
 }
 function sensHint() {
   const v = num($("p_sens_dbm").value);
-  $("sensNote").textContent = v === null ? "" : v > 0 ? "Hassasiyet negatif bir değerdir (ör. -80); alandan çıkınca eksiye çevrilir."
-    : v > -30 ? `Rx hassasiyeti ${v} dBm olağandışı; radyolinklerde genelde -50 … -100 dBm arasındadır.` : "";
+  $("sensNote").textContent = v === null ? "" : v > 0 ? "Sensitivity is a negative value (e.g. -80); it is changed to negative when you leave the field."
+    : v > -30 ? `An Rx sensitivity of ${v} dBm is unusual; radio links are normally between -50 and -100 dBm.` : "";
 }
 function fillParams(link) {
   for (const [k] of PARAMS) {
@@ -629,7 +629,7 @@ function fillParams(link) {
     i.value = v === null || v === undefined ? "" : v;
     i.classList.toggle("miss", i.value === "");
   }
-  $("slotParamTitle").textContent = `Radyo parametreleri – Ürün ${link.aktif + 1}`;
+  $("slotParamTitle").textContent = `Radio parameters – Product ${link.aktif + 1}`;
   sensHint();
 }
 function fillCoords(link) {
@@ -659,10 +659,10 @@ async function setHeightRef(link, which, ref) {
   const key = `h_${which}_agl`, rk = `h_${which}_ref`;
   if (link[rk] === ref) return;
   try {
-    if (!link[which]) throw new Error("Önce konumu yerleştirin; dönüşüm için zemin yüksekliği gerekli.");
+    if (!link[which]) throw new Error("Place the position first; the ground elevation is needed for the conversion.");
     // Referans degisince anten ayni yerde kalsin: deger zemin yuksekligiyle cevrilir
     const r = await call("elevation", link[which].lat, link[which].lon);
-    if (r.error) throw new Error("Zemin yüksekliği alınamadı: " + r.error);
+    if (r.error) throw new Error("Could not get the ground elevation: " + r.error);
     const h = num(link.params[key]) ?? H_DEFAULT[which];
     const v = Math.round((ref === "amsl" ? h + r.elevation : Math.max(0, h - r.elevation)) * 10) / 10;
     const ls = affected(link, which);
@@ -677,14 +677,14 @@ function fillAnt() {
   const link = byId(S.ant.id), w = S.ant.which;
   if (!link || !link[w]) return closeAnt();
   const g = w === "rx" ? groupOf(link) : null, amsl = link[`h_${w}_ref`] === "amsl", v = link.params[`h_${w}_agl`];
-  $("antTitle").textContent = `${g ? g.ad : link.ad} · ${w === "tx" ? "Verici" : g ? "Ortak alıcı" : "Alıcı"}`;
+  $("antTitle").textContent = `${g ? g.ad : link.ad} · ${w === "tx" ? "Transmitter" : g ? "Shared receiver" : "Receiver"}`;
   if (document.activeElement !== $("antH")) $("antH").value = v ?? "";
   $("antRef").value = amsl ? "amsl" : "agl";
   $("antRange").classList.toggle("hidden", amsl);
   $("antRange").value = num(v) ?? 0;
   const r = activeRes(link);
-  $("antInfo").textContent = r ? `Zemin ${r[w + "_ground"].toFixed(0)} m · zemin üstü ${r[`h_${w}_agl`].toFixed(1)} m · deniz seviyesi üstü ${r[w + "_abs"].toFixed(0)} m`
-    : "Zemin yüksekliği link analizinden sonra görünür.";
+  $("antInfo").textContent = r ? `Ground ${r[w + "_ground"].toFixed(0)} m · above ground ${r[`h_${w}_agl`].toFixed(1)} m · above sea level ${r[w + "_abs"].toFixed(0)} m`
+    : "The ground elevation appears after a link analysis.";
 }
 
 async function selectLink(id) {
@@ -693,7 +693,7 @@ async function selectLink(id) {
   $("editor").classList.toggle("hidden", !link);
   renderList();
   if (S.ant && (!link || !affected(byId(S.ant.id) || {}, S.ant.which).includes(link))) closeAnt();
-  if (!link) { $("result").textContent = 'Bir link seçip "Link analizi"ne basın.'; drawProfile(null); return; }
+  if (!link) { $("result").textContent = 'Select a link and click "Link analysis".'; drawProfile(null); return; }
   const g = groupOf(link);
   $("grpBox").classList.toggle("hidden", !g);
   if (g) $("grpName").value = g.ad;
@@ -732,16 +732,18 @@ async function renderSlots(link) {
     const miss = o ? PRODUCT_KEYS.filter((k) => o[k] === null || o[k] === undefined).map((k) => PARAMS.find((p) => p[0] === k)[1]) : [];
     const sel = (a, b) => (a === b ? " selected" : "");
     return `<div class="slot ${i === link.aktif ? "on" : ""}" data-i="${i}">
-      <div class="hd"><input type="radio" name="slotSel" ${i === link.aktif ? "checked" : ""} title="Haritada ve kapsamada bu ürünü kullan"><b>Ürün ${i + 1}</b>
-        ${i === link.aktif ? '<small class="note">haritada gösterilen</small>' : ""}<span class="spacer"></span><span class="res"></span>${s.urun_id ? '<button class="clr" title="Bu bölmeyi boşalt">×</button>' : ""}</div>
-      <div class="row"><select class="cls" title="Kapasite sınıfı">${["", "350M", "2.5G"].map((c) => `<option value="${c}"${sel(c, s.sinif || "")}>${c || "Tümü"}</option>`).join("")}</select>
-        <select class="prd grow"><option value="">— ürün seçin —</option>${list.map((p) => `<option value="${p.id}"${sel(p.id, s.urun_id)}>${p.cok_nokta ? "⁂ " : ""}${esc(p.label)}</option>`).join("")}</select>
-        ${s.urun_id ? '<button class="inf" title="Ürün bilgisi">i</button>' : ""}</div>
-      ${s.urun_id ? `<div class="row"><select class="opt grow">${opts.map((x) => `<option value="${esc(x.id)}"${sel(x.id, s.secenek_id)}>${x.kaynak === "DB" ? "" : "★ "}${esc(x.ad)}</option>`).join("")}</select>
-        <button class="onew" title="Yeni seçenek">+</button><button class="oedit" title="Seçeneği düzenle / kopyala">✎</button></div>` : ""}
-      ${o ? `<div class="note">${o.kaynak === "DB" ? "Kaynak: ürün DB" : "Kullanıcı seçeneği"}${o.kapasite_mbps ? ` · ${o.kapasite_mbps} Mbps` : ""}${miss.length ? ` · Kaynakta yok, elle girin: ${esc(miss.join(", "))}` : ""}${o.notlar && o.kaynak !== "DB" ? ` · ${esc(o.notlar)}` : ""}</div>` : ""}
+      <div class="hd"><input type="radio" name="slotSel" ${i === link.aktif ? "checked" : ""} title="Use this product on the map and for coverage"><b>Product ${i + 1}</b>
+        ${i === link.aktif ? '<small class="note">shown on the map</small>' : ""}<span class="spacer"></span><span class="res"></span>${s.urun_id ? '<button class="clr" title="Clear this slot">×</button>' : ""}</div>
+      <div class="row"><select class="cls" title="Capacity class">${["", "350M", "2.5G"].map((c) => `<option value="${c}"${sel(c, s.sinif || "")}>${c || "All"}</option>`).join("")}</select>
+        <select class="prd grow"><option value="">— choose a product —</option>${list.map((p) => `<option value="${p.id}"${sel(p.id, s.urun_id)}>${p.cok_nokta ? "⁂ " : ""}${esc(p.label)}</option>`).join("")}</select>
+        ${s.urun_id ? '<button class="inf" title="Product details">i</button>' : ""}</div>
+      ${s.urun_id ? `<div class="row"><select class="opt grow">${o ? "" : '<option value="" selected disabled>— choose an option —</option>'}${optionChoices(opts, o).map((x) => `<option value="${esc(x.id)}"${sel(x.id, s.secenek_id)}>${x.kaynak === "DB" ? "" : "★ "}${esc(x.modulasyon ? x.bant : x.ad)}</option>`).join("")}</select>
+        <button class="onew" title="New option">+</button><button class="oedit" title="Edit / copy option">✎</button></div>` : ""}
+      ${o?.modulasyon ? modeRow(opts, o) : ""}
+      ${s.urun_id && !o ? '<div class="note warn">The options of this product were updated; choose again above to fill in Tx power and Rx sensitivity.</div>' : ""}
+      ${o ? `<div class="note">${o.kaynak === "DB" ? "Source: product DB" : "User option"}${o.kapasite_mbps ? ` · ${o.kapasite_mbps} Mbps` : ""}${miss.length ? ` · Not in source, enter by hand: ${esc(miss.join(", "))}` : ""}${miss.includes("Rx sensitivity (dBm)") && o.kaynak === "DB" ? " (not in public manufacturer documents; ask the manufacturer)" : ""}${o.notlar && (o.kaynak !== "DB" || o.modulasyon || o.notlar.startsWith("Rx sensitivity")) ? ` · ${esc(o.notlar)}` : ""}</div>` : ""}
     </div>`;
-  }).join("") + `<div class="note">⁂ üretici kaynağında çok nokta (PMP) desteği yazan ürün</div>`;
+  }).join("") + `<div class="note">⁂ the manufacturer's source states multipoint (PMP) support</div>`;
   box.querySelectorAll(".slot").forEach((el) => {
     const i = +el.dataset.i, on = (q, ev, fn) => { const e = el.querySelector(q); if (e) e[ev] = (x) => { x.stopPropagation(); Promise.resolve(fn(e)).catch(fail); }; };
     on(".hd", "onclick", () => setActiveSlot(link, i));
@@ -749,17 +751,48 @@ async function renderSlots(link) {
     on(".cls", "onchange", (e) => { groupLinks(link).forEach((l) => { l.urunler[i].sinif = e.value; }); autosave(); return renderSlots(link); });
     on(".prd", "onchange", (e) => setProduct(link, i, e.value ? parseInt(e.value, 10) : null));
     on(".opt", "onchange", (e) => { applyOption(link, i, S.opts[link.urunler[i].urun_id].find((o) => o.id === e.value)); return activate(link, i); });
+    const pickMode = (want) => {
+      const s = link.urunler[i], opts = S.opts[s.urun_id];
+      applyOption(link, i, matchMode(opts, { ...opts.find((o) => o.id === s.secenek_id), ...want }));
+      return activate(link, i);
+    };
+    on(".mkan", "onchange", (e) => pickMode({ kanal_mhz: num(e.value) }));
+    on(".mmod", "onchange", (e) => pickMode({ modulasyon: e.value }));
     on(".inf", "onclick", () => showInfo(link.urunler[i].urun_id));
     on(".onew", "onclick", async () => { await activate(link, i); openOptionDialog(true); });
     on(".oedit", "onclick", async () => { await activate(link, i); openOptionDialog(false); });
   });
   renderSlotBadges(link);
 }
+// Mod tablosu olan urunlerde bant + kanal + modulasyon ayri listelerdir; Tx gucu ve hassasiyet ayni satirdan gelir
+function matchMode(opts, w) {
+  const band = opts.filter((o) => o.modulasyon && o.bant === w.bant);
+  return band.find((o) => o.kanal_mhz === w.kanal_mhz && o.modulasyon === w.modulasyon)
+    || band.filter((o) => o.kanal_mhz === w.kanal_mhz).pop() || band[0];
+}
+// Bant listesi: her bant icin, secili kanal/modulasyonu koruyan tek secenek
+function optionChoices(opts, cur) {
+  const w = cur?.modulasyon ? cur : opts.find((o) => o.varsayilan) || {};
+  const seen = new Set();
+  return opts.flatMap((o) => {
+    if (!o.modulasyon) return [o];
+    if (seen.has(o.bant)) return [];
+    seen.add(o.bant);
+    return [matchMode(opts, { ...w, bant: o.bant })];
+  });
+}
+function modeRow(opts, o) {
+  const band = opts.filter((x) => x.modulasyon && x.bant === o.bant);
+  const kan = [...new Set(band.map((x) => x.kanal_mhz))];
+  const mods = band.filter((x) => x.kanal_mhz === o.kanal_mhz);
+  return `<div class="row">${kan[0] === null ? "" : `<select class="mkan" title="Channel width">${kan.map((k) => `<option value="${k}"${k === o.kanal_mhz ? " selected" : ""}>${k} MHz</option>`).join("")}</select>`}
+    <select class="mmod grow" title="Modulation: fills in Tx power and Rx sensitivity together">${mods.map((x) => `<option value="${esc(x.modulasyon)}"${x === o ? " selected" : ""}>${esc(x.modulasyon)} · ${x.sens_dbm} dBm${x.kapasite_mbps ? ` · ${x.kapasite_mbps} Mbps` : ""}</option>`).join("")}</select></div>`;
+}
 function renderSlotBadges(link) {
   const rs = S.results[link.id]?.urunler || [];
   document.querySelectorAll("#slots .slot").forEach((el) => {
     const u = rs[+el.dataset.i];
-    el.querySelector(".res").innerHTML = !u ? "" : u.error ? `<span class="warn" title="${esc(u.error)}">eksik</span>` : `${u.fade_margin_db.toFixed(1)} dB ${badge(u.status)}`;
+    el.querySelector(".res").innerHTML = !u ? "" : u.error ? `<span class="warn" title="${esc(u.error)}">incomplete</span>` : `${u.fade_margin_db.toFixed(1)} dB ${badge(u.status)}`;
   });
 }
 function groupLinks(link) { return link.grup ? members(link.grup) : [link]; }
@@ -773,7 +806,7 @@ async function setActiveSlot(link, i) { await activate(link, i); if (cur() === l
 async function setProduct(link, i, pid) {
   const opts = pid ? await loadOptions(pid) : [];
   groupLinks(link).forEach((l) => { l.urunler[i].urun_id = pid; });
-  applyOption(link, i, opts[0]);
+  applyOption(link, i, opts.find((o) => o.varsayilan) || opts[0]);
   const p = S.products.find((x) => x.id === pid);
   if (p?.menzil_km) { link.cov = { az: 72, n: 100, ...link.cov, r: Math.min(p.menzil_km, 100) }; $("covR").value = link.cov.r; }
   await activate(link, i);
@@ -802,9 +835,9 @@ function newLink(type = "ptp") {
   if (S.place) endPlace();
   let link;
   if (type === "ptmp") {
-    const g = { id: uid(), ad: freeName("Baz", S.project.gruplar) };
+    const g = { id: uid(), ad: freeName("Base", S.project.gruplar) };
     S.project.gruplar.push(g);
-    link = makeLink("Verici 1"); link.grup = g.id;
+    link = makeLink("Transmitter 1"); link.grup = g.id;
   } else link = makeLink(freeName("Link", S.project.links));
   S.project.links.push(link);
   selectLink(link.id).catch(fail);
@@ -814,7 +847,7 @@ function newLink(type = "ptp") {
 function addTx(gid) {
   if (S.place) endPlace();
   const ms = members(gid), last = ms[ms.length - 1];
-  const link = { ...JSON.parse(JSON.stringify(last)), id: uid(), ad: freeName("Verici", ms),
+  const link = { ...JSON.parse(JSON.stringify(last)), id: uid(), ad: freeName("Transmitter", ms),
                  renk: PALETTE[S.project.links.length % PALETTE.length], tx: null };
   if (link.h_tx_ref === "amsl") { link.h_tx_ref = "agl"; link.params.h_tx_agl = H_DEFAULT.tx; } // baska noktanin mutlak yuksekligi tasinmaz
   S.project.links.push(link);
@@ -838,7 +871,7 @@ function dropLink(link) {
 }
 function deleteLink() {
   const link = cur(); if (!link) return;
-  if (!confirm(`"${link.ad}" silinsin mi?`)) return;
+  if (!confirm(`Delete "${link.ad}"?`)) return;
   if (S.place?.id === link.id) endPlace();
   if (byId(link.id)) dropLink(link);
 }
@@ -848,7 +881,7 @@ function startPlace(link, which, type = null) {
   if (S.draw) cancelDraw();
   S.place = { id: link.id, which, type };
   const g = groupOf(link);
-  $("placeText").textContent = which === "tx" ? `${link.ad}: VERİCİ konumuna tıklayın` : `${g ? g.ad : link.ad}: ${g ? "ORTAK ALICI (baz)" : "ALICI"} konumuna tıklayın`;
+  $("placeText").textContent = which === "tx" ? `${link.ad}: click the TRANSMITTER position` : `${g ? g.ad : link.ad}: click the ${g ? "SHARED RECEIVER (base)" : "RECEIVER"} position`;
   $("typeSeg").classList.toggle("hidden", !type);
   document.querySelectorAll("#typeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.type === type));
   const agl = link[`h_${which}_ref`] !== "amsl";
@@ -891,14 +924,14 @@ function afterPlaced(link, which) {
 let optEditing = null;
 function openOptionDialog(copy) {
   const link = cur(), s = link && slotOf(link);
-  if (!s?.urun_id) return setMsg("Önce ürün seçin.", true);
+  if (!s?.urun_id) return setMsg("Choose a product first.", true);
   const base = (S.opts[s.urun_id] || []).find((o) => o.id === s.secenek_id) || {};
   const isUser = base.kaynak === "Kullanici" && !copy;
   optEditing = { ...base, urun_id: s.urun_id, id: isUser ? base.id : null };
-  if (!isUser) optEditing.ad = (base.ad ? base.ad + " (kopya)" : "Yeni seçenek");
+  if (!isUser) optEditing.ad = (base.ad ? base.ad + " (copy)" : "New option");
   // Formdaki mevcut parametreleri de al (kullanici duzenlemis olabilir)
   for (const k of PRODUCT_KEYS) if (s.params[k] !== "" && s.params[k] !== undefined) optEditing[k] = s.params[k];
-  $("optTitle").textContent = isUser ? "Seçeneği düzenle" : "Yeni seçenek (kullanıcı)";
+  $("optTitle").textContent = isUser ? "Edit option" : "New option (user)";
   $("optDelete").classList.toggle("hidden", !isUser);
   $("optGrid").innerHTML = OPTION_FIELDS.map(([k, lab]) =>
     `<label>${lab}</label><input id="o_${k}" value="${esc(optEditing[k] ?? "")}">`).join("");
@@ -917,17 +950,23 @@ async function saveOption() {
 }
 async function deleteOption() {
   const link = cur(), i = link.aktif;
-  if (!optEditing?.id || !confirm("Seçenek silinsin mi?")) return;
+  if (!optEditing?.id || !confirm("Delete this option?")) return;
   await call("delete_option", optEditing.id);
   $("dlgOption").close();
   const opts = await loadOptions(optEditing.urun_id, true);
-  applyOption(link, i, opts[0]); await renderSlots(link);
+  applyOption(link, i, opts.find((o) => o.varsayilan) || opts[0]); await renderSlots(link);
 }
 async function showInfo(pid) {
   const info = await call("product_info", pid);
   $("infoTitle").textContent = info.label;
   $("infoTable").innerHTML = info.fields.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  const cell = (v) => `<td>${v === null ? "-" : esc(v)}</td>`;
+  $("infoModes").innerHTML = info.modlar.length ? `<h4>Tx power and Rx sensitivity by modulation</h4>
+    <table><tr>${["Band", "Channel (MHz)", "Modulation", "Tx (dBm)", "Rx sensitivity (dBm)", "Min capacity (Mbps)", "Max capacity (Mbps)"].map((h) => `<th>${h}</th>`).join("")}</tr>
+    ${info.modlar.map((r) => `<tr>${[r[0] ?? "all bands", ...r.slice(1)].map(cell).join("")}</tr>`).join("")}</table>
+    <div class="note">${info.mod_kosul.map(esc).join("<br>")}<br>Source: ${info.mod_kaynak.map(esc).join(" ; ")}</div>` : "";
   $("dlgInfo").showModal();
+  $("dlgInfo").scrollTop = 0; // odak Kapat dugmesine gidince tablo sona kaymasin
 }
 
 // ------------------------------------------------------------------ ayarlar / proje
@@ -953,8 +992,8 @@ async function saveText(name, text, kind, mime) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: mime }));
     a.download = name; a.click();
-    setMsg(name + " indirildi.");
-  } else if (p) setMsg("Kaydedildi: " + p);
+    setMsg(name + " downloaded.");
+  } else if (p) setMsg("Saved: " + p);
 }
 async function openProject() {
   let text = S.cfg.desktop ? await call("open_text_file") : await new Promise((res) => {
@@ -985,7 +1024,7 @@ function loadProject(p) {
   S.results = {}; S.auto.clear();
   const links = ((p && p.links) || []).map(migrateLink);
   const gruplar = (p && p.gruplar) || [];
-  for (const l of links) if (l.grup && !gruplar.some((g) => g.id === l.grup)) gruplar.push({ id: l.grup, ad: "Baz" });
+  for (const l of links) if (l.grup && !gruplar.some((g) => g.id === l.grup)) gruplar.push({ id: l.grup, ad: "Base" });
   S.project = { version: 4, links, gruplar: gruplar.filter((g) => links.some((l) => l.grup === g.id)), shapes: (p && p.shapes) || [] };
   for (const l of links) drawLink(l);
   for (const sh of S.project.shapes) drawShape(sh);
@@ -1037,7 +1076,7 @@ function bindUi() {
     $(w + "Lat").onchange = $(w + "Lon").onchange = () => {
       const l = cur(), lat = num($(w + "Lat").value), lon = num($(w + "Lon").value);
       if (!l || lat === null || lon === null) return; // iki deger de girilince yerlestirilir
-      if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return setMsg("Geçersiz koordinat.", true);
+      if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return setMsg("Invalid coordinates.", true);
       const placing = S.place?.id === l.id && S.place.which === w;
       setPoint(l, w, { lat, lon });
       if (placing) { S.place.single = true; afterPlaced(l, w); } else { requeue(affected(l, w), 0); autosave(); }
@@ -1047,9 +1086,9 @@ function bindUi() {
   $("sSave").onclick = (e) => { e.preventDefault(); saveSettings().catch(fail); };
   $("sDemPick").onclick = async () => { const p = await call("pick_folder"); if (p) $("sDem").value = p; };
   $("sDbPick").onclick = async () => { const p = await call("pick_db"); if (p) $("sDb").value = p; };
-  $("btnSave").onclick = () => saveText("radyolink_proje.json", JSON.stringify(S.project, null, 1), "Proje", "application/json").catch(fail);
+  $("btnSave").onclick = () => saveText("radio_link_project.json", JSON.stringify(S.project, null, 1), "Project", "application/json").catch(fail);
   $("btnOpen").onclick = () => openProject().catch(fail);
-  $("btnKml").onclick = async () => { try { await saveText("radyolink.kml", await call("kml_text", S.project.shapes, S.project.links.map((l) => l.id), Object.fromEntries(S.project.links.map((l) => [l.id, l.aktif]))), "KML", "application/vnd.google-earth.kml+xml"); } catch (e) { fail(e); } };
+  $("btnKml").onclick = async () => { try { await saveText("radio_links.kml", await call("kml_text", S.project.shapes, S.project.links.map((l) => l.id), Object.fromEntries(S.project.links.map((l) => [l.id, l.aktif]))), "KML", "application/vnd.google-earth.kml+xml"); } catch (e) { fail(e); } };
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { if (S.place) endPlace(); if (S.draw) cancelDraw(); }
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
@@ -1095,7 +1134,7 @@ function startDraw(shape) {
   S.draw = { shape, pts: [], hover: null };
   document.querySelectorAll("#drawTools button").forEach((b) => b.classList.toggle("on", b.dataset.shape === shape));
   $("typeSeg").classList.add("hidden"); $("placeHWrap").classList.add("hidden");
-  $("placeText").textContent = `${SHAPE_NAMES[shape]} ${$("dType").value === "bina" ? "bina" : "bitki örtüsü"} çizimi: haritaya tıklayın`;
+  $("placeText").textContent = `Drawing ${$("dType").value === "bina" ? "building" : "vegetation"} (${SHAPE_NAMES[shape]}): click the map`;
   $("placeHint").classList.remove("hidden");
   S.viewer.canvas.style.cursor = "crosshair";
   const ring = () => {
@@ -1131,10 +1170,10 @@ function finishDraw(fromDbl) {
   }
   const coords = shapeCoords(d.shape, d.pts, null);
   cancelDraw();
-  if (coords.length < 3) { setMsg("Çizim için en az 3 köşe gerekli.", true); return; }
+  if (coords.length < 3) { setMsg("A drawing needs at least 3 corners.", true); return; }
   const tip = $("dType").value;
   const n = S.project.shapes.filter((x) => x.tip === tip).length + 1;
-  const sh = { id: uid(), ad: `${tip === "bina" ? "Bina" : "Bitki"} ${n}`, tip, sekil: d.shape, coords,
+  const sh = { id: uid(), ad: `${tip === "bina" ? "Building" : "Vegetation"} ${n}`, tip, sekil: d.shape, coords,
                yukseklik: num($("dH").value) ?? 10, cizgi_kalinlik: 3, dolgu: true, analiz: true, ...SHAPE_DEFAULTS[tip] };
   S.project.shapes.push(sh);
   drawShape(sh); renderShapes(); selectShape(sh.id);
@@ -1177,12 +1216,12 @@ function drawShape(sh) {
 
 function renderShapes() {
   const ul = $("shapeList");
-  ul.innerHTML = S.project.shapes.length ? "" : `<li class="note">Henüz çizim yok.</li>`;
+  ul.innerHTML = S.project.shapes.length ? "" : `<li class="note">No drawings yet.</li>`;
   for (const sh of S.project.shapes) {
     const li = document.createElement("li");
     if (sh.id === S.shapeSel) li.className = "sel";
     li.innerHTML = `<span class="sw" style="border-color:${esc(sh.cizgi_renk)};background:${sh.dolgu ? esc(sh.dolgu_renk) : "transparent"}"></span>
-      <span class="grow">${esc(sh.ad)} <small class="note">${sh.tip === "bina" ? "bina" : "bitki"} · ${esc(SHAPE_NAMES[sh.sekil] || "")} · ${esc(sh.yukseklik)} m${sh.analiz === false ? " · analiz dışı" : ""}</small></span>`;
+      <span class="grow">${esc(sh.ad)} <small class="note">${sh.tip === "bina" ? "building" : "vegetation"} · ${esc(SHAPE_NAMES[sh.sekil] || "")} · ${esc(sh.yukseklik)} m${sh.analiz === false ? " · not in analysis" : ""}</small></span>`;
     li.onclick = () => selectShape(sh.id);
     ul.appendChild(li);
   }
@@ -1229,7 +1268,7 @@ function bindDrawUi() {
     });
   }
   $("shDel").onclick = () => {
-    const sh = S.project.shapes.find((x) => x.id === S.shapeSel); if (!sh || !confirm(`"${sh.ad}" silinsin mi?`)) return;
+    const sh = S.project.shapes.find((x) => x.id === S.shapeSel); if (!sh || !confirm(`Delete "${sh.ad}"?`)) return;
     removeShapeEntities(sh.id);
     S.project.shapes = S.project.shapes.filter((x) => x.id !== sh.id);
     S.shapeSel = null; $("shapeEd").classList.add("hidden"); renderShapes(); shapesChanged();
@@ -1245,13 +1284,13 @@ function bindDrawUi() {
 (async function start() {
   try {
     S.cfg = await call("init");
-    document.title = `Radyolink Kapsama Analizi v${S.cfg.version}`;
+    document.title = `Radio Link Coverage Analysis v${S.cfg.version}`;
     S.products = await call("products", null);
-    if (!S.cfg.db_ok) setMsg("Ürün veritabanı bulunamadı: Ayarlar'dan seçin.", true);
+    if (!S.cfg.db_ok) setMsg("Product database not found: choose it in Settings.", true);
     bindUi();
     await initMap();
     loadProject(S.cfg.autosave || { links: [] });
-    if (!S.project.links.length) setMsg('Başlamak için "+ Yeni link" ile bir link ekleyin.');
+    if (!S.project.links.length) setMsg('To start, add a link with "+ New link".');
     drawProfile(null);
     window.__ready = true;
   } catch (e) { fail(e); }

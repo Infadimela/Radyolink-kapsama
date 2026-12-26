@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from .texts_en import tr
 
 _NUM = r"[-+]?\d+(?:[.,]\d+)?"
 
@@ -74,6 +76,11 @@ def parse_sensitivity(text):
     return min(n) if n else None
 
 
+def is_range(text):
+    """'-98 … -67 dBm' gibi, moda baglanmamis aralik mi (etiketli degerler aralik sayilmaz)."""
+    return bool(text) and "(" not in str(text) and len([x for x in _nums(text) if x < 0]) > 1
+
+
 @dataclass
 class Product:
     id: int
@@ -87,6 +94,7 @@ class Product:
     sens_dbm: float | None
     range_km: float | None
     capacity_mbps: float | None
+    modes: list = field(default_factory=list)  # `radyo_modlari` satirlari (uretici sirasiyla)
 
     @property
     def multipoint(self):
@@ -95,7 +103,7 @@ class Product:
 
     @property
     def label(self):
-        return f"[{self.sinif}] {self.uretici} {self.model}"
+        return f"[{tr(self.sinif)}] {self.uretici} {self.model}"
 
 
 def load_products(db_path: str, sinif_filter: str | None = None) -> list[Product]:
@@ -109,34 +117,40 @@ def load_products(db_path: str, sinif_filter: str | None = None) -> list[Product
         elif sinif_filter == "2.5G":
             q = "SELECT * FROM v_2500m"
         rows = [dict(r) for r in con.execute(q, args)]
+        modes = {}
+        # Kullanici ayarlardan eski bir DB secmis olabilir; tablo yoksa mod listesi bos kalir
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='radyo_modlari'").fetchone():
+            for m in con.execute("SELECT * FROM radyo_modlari ORDER BY id"):
+                modes.setdefault(m["urun_id"], []).append(dict(m))
     finally:
         con.close()
     out = []
     for r in rows:
         out.append(Product(
-            id=r.get("id"), sinif=r.get("sinif") or "", uretici=r.get("uretici") or "",
-            model=r.get("model") or "", raw=r,
+            id=r.get("id"), sinif=r.get("sinif") or "", uretici=tr(r.get("uretici")) or "",
+            model=tr(r.get("model")) or "", raw=r,
             f_ghz=parse_freq_ghz(r.get("frekans_bandi")),
             ptx_dbm=first_number(r.get("cikis_gucu_dbm")),
             gain_dbi=parse_gain_dbi(r.get("anten_kazanci_dbi")),
             sens_dbm=parse_sensitivity(r.get("alici_hassasiyeti")),
             range_km=parse_range_km(r.get("menzil_km")),
             capacity_mbps=r.get("kapasite_max_mbps"),
+            modes=modes.get(r.get("id"), []),
         ))
     return out
 
 
 # Arayuzde gosterilecek alanlar (etiket, sutun)
 INFO_FIELDS = [
-    ("Kapasite (Mbps)", "kapasite_max_mbps"), ("Kapasite notu", "kapasite_notu"),
-    ("350M uygun", "tek_yon_350_uygun"), ("2.5G uygun", "tek_yon_2500_uygun"),
-    ("Topoloji", "topoloji"), ("Cok nokta (maks uc)", "cok_nokta_maks"),
-    ("Frekans", "frekans_bandi"), ("Dupleks", "dupleks"), ("Kanal", "kanal_genisligi"),
-    ("Modulasyon", "modulasyon"), ("Gecikme", "gecikme"),
-    ("Kullanilabilirlik/BER", "kullanilabilirlik_ber"), ("Cikis gucu", "cikis_gucu_dbm"),
-    ("Anten kazanci", "anten_kazanci_dbi"), ("Alici hassasiyeti", "alici_hassasiyeti"),
-    ("Sistem kazanci", "sistem_kazanci_db"), ("Menzil (km)", "menzil_km"),
-    ("Sifreleme", "sifreleme"), ("FIPS", "fips"), ("Cevresel", "cevresel_sertifika"),
-    ("ECCM/anti-jam", "eccm_antijam"), ("Degerlendirme", "degerlendirme"),
-    ("Kaynak", "kaynak_url"),
+    ("Capacity (Mbps)", "kapasite_max_mbps"), ("Capacity note", "kapasite_notu"),
+    ("Meets 350M one way", "tek_yon_350_uygun"), ("Meets 2.5G one way", "tek_yon_2500_uygun"),
+    ("Topology", "topoloji"), ("Multipoint (max stations)", "cok_nokta_maks"),
+    ("Frequency", "frekans_bandi"), ("Duplex", "dupleks"), ("Channel", "kanal_genisligi"),
+    ("Modulation", "modulasyon"), ("Latency", "gecikme"),
+    ("Availability/BER", "kullanilabilirlik_ber"), ("Output power (dBm)", "cikis_gucu_dbm"),
+    ("Antenna gain (dBi)", "anten_kazanci_dbi"), ("Receiver sensitivity", "alici_hassasiyeti"),
+    ("System gain (dB)", "sistem_kazanci_db"), ("Range (km)", "menzil_km"),
+    ("Encryption", "sifreleme"), ("FIPS", "fips"), ("Environmental", "cevresel_sertifika"),
+    ("ECCM/anti-jam", "eccm_antijam"), ("Assessment", "degerlendirme"),
+    ("Source", "kaynak_url"),
 ]

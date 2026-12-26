@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Radyolink Kapsama Analizi</title>
+<title>Radio Link Coverage Analysis</title>
 <script>window.CESIUM_BASE_URL = "cesium/";</script>
 <script src="cesium/Cesium.js"></script>
 <link rel="stylesheet" href="cesium/Widgets/widgets.css">
@@ -10,112 +10,112 @@
 </head>
 <body>
 <header id="topbar">
-  <strong>Radyolink Kapsama</strong>
+  <strong>Radio Link Coverage</strong>
   <div class="seg" id="modeSeg">
     <button data-mode="3d" class="on">3D</button>
     <button data-mode="2d">2D</button>
   </div>
-  <label>Yükseklik katmanı
+  <label>Elevation layer
     <select id="elevLayer">
-      <option value="none">Yok (yalnızca uydu)</option>
-      <option value="contour">Kontur çizgileri</option>
-      <option value="ramp">Renkli yükseklik</option>
-      <option value="both">Renk + kontur</option>
+      <option value="none">None (satellite only)</option>
+      <option value="contour">Contour lines</option>
+      <option value="ramp">Height colours</option>
+      <option value="both">Colours + contours</option>
     </select>
   </label>
-  <label>Kontur aralığı (m) <input id="contourStep" type="number" value="50" min="5" step="5" style="width:60px"></label>
-  <label><input id="exaggerate" type="checkbox"> Rölyef ×2</label>
+  <label>Contour interval (m) <input id="contourStep" type="number" value="50" min="5" step="5" style="width:60px"></label>
+  <label><input id="exaggerate" type="checkbox"> Relief ×2</label>
   <span class="spacer"></span>
-  <button id="btnAnalyzeAll">Tümünü analiz et</button>
-  <button id="btnOpen">Proje aç</button>
-  <button id="btnSave">Proje kaydet</button>
+  <button id="btnAnalyzeAll">Analyse all</button>
+  <button id="btnOpen">Open project</button>
+  <button id="btnSave">Save project</button>
   <button id="btnKml">Google Earth (KML)</button>
-  <button id="btnSettings">Ayarlar</button>
+  <button id="btnSettings">Settings</button>
 </header>
 
 <main>
   <aside id="side">
-    <nav class="tabs" id="sideTabs"><button data-tab="links" class="on">Linkler</button><button data-tab="draw">Çizimler (engeller)</button></nav>
+    <nav class="tabs" id="sideTabs"><button data-tab="links" class="on">Links</button><button data-tab="draw">Drawings (obstacles)</button></nav>
     <div id="tabLinks">
     <section>
-      <div class="row"><h3>Linkler</h3><span class="spacer"></span><button id="btnNewLink">+ Yeni link</button></div>
+      <div class="row"><h3>Links</h3><span class="spacer"></span><button id="btnNewLink">+ New link</button></div>
       <ul id="linkList"></ul>
     </section>
     <section id="editor" class="hidden">
-      <div class="row"><input id="lnName" placeholder="Link adı"><input id="lnColor" type="color" value="#ffcc00"></div>
+      <div class="row"><input id="lnName" placeholder="Link name"><input id="lnColor" type="color" value="#ffcc00"></div>
       <div id="grpBox" class="hidden">
-        <div class="row"><label>Baz adı</label><input id="grpName" class="grow"><button id="btnAddTx">+ Verici ekle</button></div>
-        <div class="note">Tek alıcı (baz), birden çok verici. Alıcı konumu, alıcı yüksekliği ve ürün seçimi tüm vericiler için ortaktır; Tx gücü, Tx anteni ve frekans verici başına ayarlanabilir.</div>
+        <div class="row"><label>Base name</label><input id="grpName" class="grow"><button id="btnAddTx">+ Add transmitter</button></div>
+        <div class="note">One receiver (the base), several transmitters. Receiver position, receiver height and product choice are shared by all transmitters; Tx power, Tx antenna and frequency can be set per transmitter.</div>
       </div>
-      <h4>Konumlar ve anten yükseklikleri</h4>
+      <h4>Positions and antenna heights</h4>
       <div class="pt">
-        <span class="sym" id="symTx"></span><b>Verici</b>
-        <input id="txLat" placeholder="enlem"><input id="txLon" placeholder="boylam">
-        <button id="btnPlaceTx" title="Haritada tıklayarak yerleştir">Yerleştir</button>
+        <span class="sym" id="symTx"></span><b>Transmitter</b>
+        <input id="txLat" placeholder="latitude"><input id="txLon" placeholder="longitude">
+        <button id="btnPlaceTx" title="Place by clicking the map">Place</button>
       </div>
       <div class="ptH">
-        <label for="txH">Anten yüksekliği (m)</label><input id="txH" type="number" step="1">
-        <select id="txRef"><option value="agl">zemin üstü</option><option value="amsl">deniz seviyesi üstü</option></select>
+        <label for="txH">Antenna height (m)</label><input id="txH" type="number" step="1">
+        <select id="txRef"><option value="agl">above ground</option><option value="amsl">above sea level</option></select>
       </div>
       <div class="pt">
-        <span class="sym" id="symRx"></span><b>Alıcı</b>
-        <input id="rxLat" placeholder="enlem"><input id="rxLon" placeholder="boylam">
-        <button id="btnPlaceRx" title="Haritada tıklayarak yerleştir">Yerleştir</button>
+        <span class="sym" id="symRx"></span><b>Receiver</b>
+        <input id="rxLat" placeholder="latitude"><input id="rxLon" placeholder="longitude">
+        <button id="btnPlaceRx" title="Place by clicking the map">Place</button>
       </div>
       <div class="ptH">
-        <label for="rxH">Anten yüksekliği (m)</label><input id="rxH" type="number" step="1">
-        <select id="rxRef"><option value="agl">zemin üstü</option><option value="amsl">deniz seviyesi üstü</option></select>
+        <label for="rxH">Antenna height (m)</label><input id="rxH" type="number" step="1">
+        <select id="rxRef"><option value="agl">above ground</option><option value="amsl">above sea level</option></select>
       </div>
-      <div class="note">Sembolleri haritada sürükleyebilir, sembole tıklayıp yüksekliği harita üzerinde ayarlayabilirsiniz.</div>
-      <h4>Ürünler (aynı linkte 4 ürüne kadar karşılaştırma)</h4>
+      <div class="note">You can drag the symbols on the map, or click a symbol to set its height there.</div>
+      <h4>Products (compare up to 4 on the same link)</h4>
       <div id="slots"></div>
-      <h4 id="slotParamTitle">Radyo parametreleri</h4>
+      <h4 id="slotParamTitle">Radio parameters</h4>
       <div id="paramGrid" class="grid2"></div>
       <div id="sensNote" class="note warn"></div>
-      <h4>Ortak parametreler</h4>
+      <h4>Shared parameters</h4>
       <div id="commonGrid" class="grid2"></div>
-      <div class="row"><button id="btnAnalyze" class="primary grow">Link analizi</button><button id="btnFly">Göster</button></div>
-      <h4>Kapsama (vericiden, seçili ürünle)</h4>
+      <div class="row"><button id="btnAnalyze" class="primary grow">Link analysis</button><button id="btnFly">Show</button></div>
+      <h4>Coverage (from the transmitter, selected product)</h4>
       <div class="row small">
-        <label>Yarıçap km <input id="covR" value="20" size="4"></label>
-        <label>Azimut <input id="covAz" value="72" size="3"></label>
-        <label>Örnek <input id="covN" value="100" size="3"></label>
+        <label>Radius (km) <input id="covR" value="20" size="4"></label>
+        <label>Directions <input id="covAz" value="72" size="3"></label>
+        <label>Samples <input id="covN" value="100" size="3"></label>
       </div>
-      <div class="row"><button id="btnCov" class="grow">Kapsama analizi</button><button id="btnCovStop">Durdur</button><button id="btnCovClear">Temizle</button></div>
+      <div class="row"><button id="btnCov" class="grow">Coverage analysis</button><button id="btnCovStop">Stop</button><button id="btnCovClear">Clear</button></div>
       <progress id="covProg" max="1" value="0"></progress>
-      <div class="row"><span class="spacer"></span><button id="btnDelLink" class="danger">Linki sil</button></div>
+      <div class="row"><span class="spacer"></span><button id="btnDelLink" class="danger">Delete link</button></div>
     </section>
     </div>
     <div id="tabDraw" class="hidden">
-      <h4>Yeni çizim</h4>
+      <h4>New drawing</h4>
       <div class="row">
-        <select id="dType"><option value="bitki">Bitki örtüsü</option><option value="bina">Bina</option></select>
-        <label class="row">Ort. yükseklik (m) <input id="dH" value="10" size="4"></label>
+        <select id="dType"><option value="bitki">Vegetation</option><option value="bina">Building</option></select>
+        <label class="row">Avg. height (m) <input id="dH" value="10" size="4"></label>
       </div>
       <div class="row tools" id="drawTools">
-        <button data-shape="serbest">✎ Serbest</button><button data-shape="kare">□ Kare</button>
-        <button data-shape="dikdortgen">▭ Dikdörtgen</button><button data-shape="altigen">⬡ Altıgen</button>
+        <button data-shape="serbest">✎ Free shape</button><button data-shape="kare">□ Square</button>
+        <button data-shape="dikdortgen">▭ Rectangle</button><button data-shape="altigen">⬡ Hexagon</button>
       </div>
-      <div class="note">Serbest: köşelere tıklayın; çift tıklama veya Enter bitirir, Backspace son noktayı siler.
-        Kare ve altıgen: önce merkeze, sonra boyut için ikinci noktaya tıklayın. Dikdörtgen: iki karşı köşeye tıklayın. Esc iptal eder.
-        Çizimler link ve kapsama analizinde engel olarak araziye eklenir.</div>
-      <h4>Çizimler</h4>
+      <div class="note">Free shape: click each corner; double-click or Enter finishes, Backspace removes the last point.
+        Square and hexagon: click the centre, then a second point for the size. Rectangle: click two opposite corners. Esc cancels.
+        Drawings are added to the terrain as obstacles in link and coverage analysis.</div>
+      <h4>Drawings</h4>
       <ul id="shapeList"></ul>
       <section id="shapeEd" class="hidden">
-        <h4>Seçili çizim</h4>
+        <h4>Selected drawing</h4>
         <div class="grid2">
-          <label>Ad</label><input id="sh_ad">
-          <label>Tür</label><select id="sh_tip"><option value="bitki">Bitki örtüsü</option><option value="bina">Bina</option></select>
-          <label>Ortalama yükseklik (m)</label><input id="sh_yukseklik">
-          <label>Çizgi rengi</label><input id="sh_cizgi_renk" type="color">
-          <label>Çizgi kalınlığı <span id="sh_kal_v"></span></label><input id="sh_cizgi_kalinlik" type="range" min="1" max="12" step="1">
-          <label>İçini doldur</label><input id="sh_dolgu" type="checkbox">
-          <label>Dolgu rengi</label><input id="sh_dolgu_renk" type="color">
-          <label>Dolgu opaklığı <span id="sh_op_v"></span></label><input id="sh_dolgu_opak" type="range" min="0.05" max="1" step="0.05">
-          <label>3D'de yükseklik kadar yükselt</label><input id="sh_yukselt" type="checkbox">
-          <label>Analizde kullan</label><input id="sh_analiz" type="checkbox">
+          <label>Name</label><input id="sh_ad">
+          <label>Type</label><select id="sh_tip"><option value="bitki">Vegetation</option><option value="bina">Building</option></select>
+          <label>Average height (m)</label><input id="sh_yukseklik">
+          <label>Line colour</label><input id="sh_cizgi_renk" type="color">
+          <label>Line width <span id="sh_kal_v"></span></label><input id="sh_cizgi_kalinlik" type="range" min="1" max="12" step="1">
+          <label>Fill</label><input id="sh_dolgu" type="checkbox">
+          <label>Fill colour</label><input id="sh_dolgu_renk" type="color">
+          <label>Fill opacity <span id="sh_op_v"></span></label><input id="sh_dolgu_opak" type="range" min="0.05" max="1" step="0.05">
+          <label>Raise to its height in 3D</label><input id="sh_yukselt" type="checkbox">
+          <label>Use in analysis</label><input id="sh_analiz" type="checkbox">
         </div>
-        <div class="row"><button id="shFly">Göster</button><span class="spacer"></span><button id="shDel" class="danger">Çizimi sil</button></div>
+        <div class="row"><button id="shFly">Show</button><span class="spacer"></span><button id="shDel" class="danger">Delete drawing</button></div>
       </section>
     </div>
   </aside>
@@ -123,74 +123,74 @@
   <section id="center">
     <div id="map"></div>
     <div id="legend">
-      <div><i style="background:#16c60c"></i> İyi (≥ gerekli marj)</div>
-      <div><i style="background:#ffb900"></i> Marjinal (0 … gerekli)</div>
-      <div><i style="background:#e81123"></i> Kapsama yok</div>
-      <div><i style="background:#4caf50"></i> Bitki örtüsü · <i style="background:#9e9e9e"></i> Bina</div>
+      <div><i style="background:#16c60c"></i> Good (≥ required margin)</div>
+      <div><i style="background:#ffb900"></i> Marginal (0 … required)</div>
+      <div><i style="background:#e81123"></i> No coverage</div>
+      <div><i style="background:#4caf50"></i> Vegetation · <i style="background:#9e9e9e"></i> Building</div>
     </div>
     <div id="placeHint" class="hidden">
-      <div class="seg hidden" id="typeSeg"><button data-type="ptp">Nokta-Nokta</button><button data-type="ptmp">Çok verici → tek alıcı</button></div>
+      <div class="seg hidden" id="typeSeg"><button data-type="ptp">Point to point</button><button data-type="ptmp">Many transmitters → one receiver</button></div>
       <span id="placeText"></span>
-      <label id="placeHWrap">Anten yük. (m, zemin üstü) <input id="placeH" type="number" min="0" step="1"></label>
-      <button id="placeEnd">Bitir / iptal (Esc)</button>
+      <label id="placeHWrap">Antenna height (m, above ground) <input id="placeH" type="number" min="0" step="1"></label>
+      <button id="placeEnd">Finish / cancel (Esc)</button>
     </div>
     <div id="antBox" class="hidden">
-      <div class="row"><b id="antTitle"></b><span class="spacer"></span><button id="antClose" title="Kapat">×</button></div>
+      <div class="row"><b id="antTitle"></b><span class="spacer"></span><button id="antClose" title="Close">×</button></div>
       <div class="row"><button id="antDn">−</button><input id="antH" type="number" step="1"><button id="antUp">+</button> m
-        <select id="antRef"><option value="agl">zemin üstü</option><option value="amsl">deniz seviyesi üstü</option></select></div>
+        <select id="antRef"><option value="agl">above ground</option><option value="amsl">above sea level</option></select></div>
       <input id="antRange" type="range" min="0" max="200" step="1">
       <div id="antInfo" class="note"></div>
     </div>
     <div id="bottom">
       <div id="profileWrap"><svg id="profile"></svg></div>
-      <div id="result">Bir link seçip "Link analizi"ne basın.</div>
+      <div id="result">Select a link and click "Link analysis".</div>
     </div>
   </section>
 </main>
-<footer id="status"><span id="stCursor">İmleç: -</span><span id="stDem"></span><span class="spacer"></span><span id="stMsg"></span></footer>
+<footer id="status"><span id="stCursor">Cursor: -</span><span id="stDem"></span><span class="spacer"></span><span id="stMsg"></span></footer>
 
 <dialog id="dlgSettings">
   <form method="dialog">
-    <h3>Ayarlar</h3>
+    <h3>Settings</h3>
     <div class="grid2 wide">
-      <label>Google API anahtarı</label><input id="sKey" type="password" autocomplete="off">
-      <label>Uydu görüntüsü</label>
-      <select id="sImagery"><option value="esri">Esri World Imagery (anahtarsız)</option><option value="google">Google uydu (Map Tiles API)</option></select>
-      <label>Harita arazisi (3D)</label>
+      <label>Google API key</label><input id="sKey" type="password" autocomplete="off">
+      <label>Satellite imagery</label>
+      <select id="sImagery"><option value="esri">Esri World Imagery (no key)</option><option value="google">Google satellite (Map Tiles API)</option></select>
+      <label>Map terrain (3D)</label>
       <select id="sTerrain">
-        <option value="none">Yok (düz küre)</option>
-        <option value="google3d">Google Fotogerçekçi 3D (Google Earth verisi)</option>
+        <option value="none">None (flat globe)</option>
+        <option value="google3d">Google Photorealistic 3D (Google Earth data)</option>
         <option value="ion">Cesium World Terrain (ion token)</option>
-        <option value="local">Yerel SRTM .hgt (çevrimdışı)</option>
+        <option value="local">Local SRTM .hgt (offline)</option>
       </select>
       <label>Cesium ion token</label><input id="sIon" type="password" autocomplete="off">
-      <label>Analiz yükseklik verisi</label>
+      <label>Analysis elevation data</label>
       <select id="sElev">
         <option value="opentopodata:srtm30m">OpenTopoData SRTM 30 m</option>
         <option value="opentopodata:srtm90m">OpenTopoData SRTM 90 m</option>
         <option value="opentopodata:aster30m">OpenTopoData ASTER 30 m</option>
         <option value="opentopodata:eudem25m">OpenTopoData EU-DEM 25 m</option>
         <option value="google">Google Elevation API</option>
-        <option value="local_hgt">Yerel SRTM .hgt klasörü</option>
+        <option value="local_hgt">Local SRTM .hgt folder</option>
       </select>
-      <label>OpenTopoData adresi</label><input id="sOtd">
-      <label>Yerel DEM klasörü</label><div class="row"><input id="sDem" class="grow"><button type="button" id="sDemPick">…</button></div>
-      <label>Ürün veritabanı</label><div class="row"><input id="sDb" class="grow"><button type="button" id="sDbPick">…</button></div>
+      <label>OpenTopoData address</label><input id="sOtd">
+      <label>Local elevation folder</label><div class="row"><input id="sDem" class="grow"><button type="button" id="sDemPick">…</button></div>
+      <label>Product database</label><div class="row"><input id="sDb" class="grow"><button type="button" id="sDbPick">…</button></div>
     </div>
-    <p class="note">Google: uydu karoları yalnızca resmi Map Tiles API ile, 3D için Photorealistic 3D Tiles kullanılır; ikisi de aynı anahtarla, Google Cloud'da ilgili API'ler açık olmalı ve ücretlidir. Google Elevation verisi Google haritası dışında gösterilmemeli ve kalıcı saklanmamalıdır. Kontur/renk katmanı küre arazisinde çalışır (Google 3D modelinde çalışmaz). Anahtarlar yalnızca bu bilgisayarda %APPDATA%\RadyolinkKapsama\settings.json içinde saklanır.</p>
-    <div class="row"><span class="spacer"></span><button value="cancel">İptal</button><button id="sSave" value="ok" class="primary">Kaydet</button></div>
+    <p class="note">Google: satellite tiles come only from the official Map Tiles API, and 3D uses Photorealistic 3D Tiles; both use the same key, the APIs must be enabled in Google Cloud, and they are paid services. Google Elevation data must not be shown outside a Google map or stored permanently. The contour/colour layer works on globe terrain (not on the Google 3D model). Keys are stored only on this computer, in %APPDATA%\RadyolinkKapsama\settings.json.</p>
+    <div class="row"><span class="spacer"></span><button value="cancel">Cancel</button><button id="sSave" value="ok" class="primary">Save</button></div>
   </form>
 </dialog>
 
 <dialog id="dlgOption">
   <form method="dialog">
-    <h3 id="optTitle">Ürün seçeneği</h3>
+    <h3 id="optTitle">Product option</h3>
     <div class="grid2 wide" id="optGrid"></div>
-    <div class="row"><button type="button" id="optDelete" class="danger">Sil</button><span class="spacer"></span><button value="cancel">İptal</button><button id="optSave" value="ok" class="primary">Kaydet</button></div>
+    <div class="row"><button type="button" id="optDelete" class="danger">Delete</button><span class="spacer"></span><button value="cancel">Cancel</button><button id="optSave" value="ok" class="primary">Save</button></div>
   </form>
 </dialog>
 
-<dialog id="dlgInfo"><form method="dialog"><h3 id="infoTitle"></h3><table id="infoTable"></table><div class="row"><span class="spacer"></span><button value="ok">Kapat</button></div></form></dialog>
+<dialog id="dlgInfo"><form method="dialog"><h3 id="infoTitle"></h3><table id="infoTable"></table><div id="infoModes"></div><div class="row"><span class="spacer"></span><button value="ok">Close</button></div></form></dialog>
 
 <script src="app.js"></script>
 </body>

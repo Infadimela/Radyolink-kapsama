@@ -55,7 +55,7 @@ class GoogleElevationProvider(ElevationProvider):
     def __init__(self, api_key: str):
         super().__init__()
         if not api_key:
-            raise ElevationError("Google API anahtari ayarlarda girilmemis.")
+            raise ElevationError("No Google API key entered in Settings.")
         self.key = api_key
 
     def profile(self, lat1, lon1, lat2, lon2, n):
@@ -123,12 +123,12 @@ class OpenTopoDataProvider(ElevationProvider):
 
 class LocalHGTProvider(ElevationProvider):
     """SRTM .hgt karolari (N39E032.hgt gibi), 1" (3601x3601) veya 3" (1201x1201)."""
-    name = "Yerel SRTM .hgt"
+    name = "Local SRTM .hgt"
 
     def __init__(self, folder: str):
         super().__init__()
         if not folder or not os.path.isdir(folder):
-            raise ElevationError("Yerel DEM klasoru bulunamadi.")
+            raise ElevationError("Local elevation folder not found.")
         self.folder = folder
         self._tiles = {}
 
@@ -140,7 +140,7 @@ class LocalHGTProvider(ElevationProvider):
             fname = f"{ns}{abs(lat_i):02d}{ew}{abs(lon_i):03d}.hgt"
             path = os.path.join(self.folder, fname)
             if not os.path.exists(path):
-                raise ElevationError(f"DEM karosu eksik: {fname}")
+                raise ElevationError(f"Elevation tile missing: {fname}")
             size = os.path.getsize(path)
             n = int(round(math.sqrt(size / 2)))
             self._tiles[k] = np.memmap(path, dtype=">i2", mode="r", shape=(n, n))
@@ -172,4 +172,4 @@ def make_provider(settings: dict) -> ElevationProvider:
     if src.startswith("opentopodata:"):
         return OpenTopoDataProvider(src.split(":", 1)[1],
                                     settings.get("opentopodata_url", "https://api.opentopodata.org/v1"))
-    raise ElevationError(f"Bilinmeyen yukseklik kaynagi: {src}")
+    raise ElevationError(f"Unknown elevation source: {src}")

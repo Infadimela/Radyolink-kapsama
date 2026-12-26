@@ -18,7 +18,7 @@ from api import VERSION, Api
 from core import settings as cfg
 from server import serve
 
-TITLE = f"Radyolink Kapsama Analizi v{VERSION}"
+TITLE = f"Radio Link Coverage Analysis v{VERSION}"
 
 
 def selftest(out_path):
@@ -31,11 +31,11 @@ def selftest(out_path):
             lines.append("winforms ok")
         api = Api()
         lines.append(f"db: {api._settings.get('db_path')}")
-        lines.append(f"urun sayisi: {len(api.products())}")
+        lines.append(f"products: {len(api.products())}")
         lines.append("cesium: " + str(os.path.exists(cfg.resource_path(os.path.join('web', 'cesium', 'Cesium.js')))))
         lines.append("OK")
     except Exception as e:  # noqa: BLE001
-        lines.append(f"HATA: {e!r}")
+        lines.append(f"ERROR: {e!r}")
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 

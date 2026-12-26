@@ -7,7 +7,7 @@ import numpy as np
 
 from .rf import destination
 
-STYLE_OF = {"IYI": "good", "MARJINAL": "marg"}
+STYLE_OF = {"GOOD": "good", "MARGINAL": "marg"}
 
 
 def _header(name):
@@ -24,24 +24,24 @@ def _header(name):
 def _link_folder(res, link):
     tx, rx = link["tx"], link["rx"]
     st = STYLE_OF.get(res["status"], "bad")
-    desc = (f"Mesafe {res['distance_km']:.2f} km, RSL {res['rsl_dbm']:.1f} dBm, "
-            f"fade marji {res['fade_margin_db']:.1f} dB, LOS {'acik' if res['los_clear'] else 'kapali'}")
+    desc = (f"Distance {res['distance_km']:.2f} km, RSL {res['rsl_dbm']:.1f} dBm, "
+            f"fade margin {res['fade_margin_db']:.1f} dB, LOS {'clear' if res['los_clear'] else 'blocked'}")
     for i, u in enumerate(res.get("urunler") or []):
         if u:
-            nm = u.get("urun") or f"Urun {i + 1}"
+            nm = u.get("urun") or f"Product {i + 1}"
             desc += f"\n{i + 1}. {nm}: " + (u["error"] if "error" in u else
-                                          f"marj {u['fade_margin_db']:.1f} dB ({u['status']})")
+                                          f"margin {u['fade_margin_db']:.1f} dB ({u['status']})")
     name = escape(res.get("ad") or "Link")
     return (f"<Folder><name>{name}</name>"
-            f"<Placemark><name>{name} - Verici</name><Point><coordinates>{tx['lon']},{tx['lat']},0</coordinates></Point></Placemark>"
-            f"<Placemark><name>{name} - Alici</name><Point><coordinates>{rx['lon']},{rx['lat']},0</coordinates></Point></Placemark>"
+            f"<Placemark><name>{name} - Transmitter</name><Point><coordinates>{tx['lon']},{tx['lat']},0</coordinates></Point></Placemark>"
+            f"<Placemark><name>{name} - Receiver</name><Point><coordinates>{rx['lon']},{rx['lat']},0</coordinates></Point></Placemark>"
             f"<Placemark><name>{name} ({res['status']})</name><description>{escape(desc)}</description>"
             f"<styleUrl>#{st}</styleUrl><LineString><altitudeMode>absolute</altitudeMode>"
             f"<coordinates>{tx['lon']},{tx['lat']},{res['tx_abs']:.1f} {rx['lon']},{rx['lat']},{res['rx_abs']:.1f}</coordinates>"
             f"</LineString></Placemark></Folder>")
 
 
-def links_kml(results, name="Radyolink linkleri"):
+def links_kml(results, name="Radio links"):
     """results: [(link_dict, analiz_sonucu)] veya analiz sonuclari (link 'link' anahtarinda)."""
     parts = [_header(name)]
     for item in results:
@@ -52,7 +52,7 @@ def links_kml(results, name="Radyolink linkleri"):
 
 
 def _coverage_folder(cov, req_fm, name):
-    parts = [f"<Folder><name>{escape(name)} - kapsama</name>"]
+    parts = [f"<Folder><name>{escape(name)} - coverage</name>"]
     n_az = len(cov.azimuths)
     half = 180.0 / n_az
     r = cov.ranges_m
@@ -71,14 +71,14 @@ def _coverage_folder(cov, req_fm, name):
             coords = " ".join(f"{lo:.6f},{la:.6f},0" for la, lo in ring)
             parts.append(
                 f"<Placemark><styleUrl>#{c}</styleUrl><description>az {az:.1f} deg, "
-                f"{r[j] / 1000:.2f} km, marj {m:.1f} dB</description>"
+                f"{r[j] / 1000:.2f} km, margin {m:.1f} dB</description>"
                 f"<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>{coords}"
                 f"</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>")
     parts.append("</Folder>")
     return "".join(parts)
 
 
-def coverage_kml(cov, req_fm, name="Kapsama"):
+def coverage_kml(cov, req_fm, name="Coverage"):
     return _header(name) + _coverage_folder(cov, req_fm, name) + "</Document></kml>"
 
 
@@ -95,7 +95,7 @@ def shapes_folder(shapes):
     """Cizilen engeller (bitki ortusu / bina) icin KML klasoru."""
     if not shapes:
         return ""
-    parts = ["<Folder><name>Engeller</name>"]
+    parts = ["<Folder><name>Obstacles</name>"]
     for s in shapes:
         coords = s.get("coords") or []
         if len(coords) < 3:
@@ -104,10 +104,10 @@ def shapes_folder(shapes):
         ring = coords + [coords[0]]
         cs = " ".join(f"{lo:.7f},{la:.7f},{h:.1f}" for lo, la in ring)
         fill = 1 if s.get("dolgu", True) else 0
-        tip = "Bina" if s.get("tip") == "bina" else "Bitki ortusu"
+        tip = "Building" if s.get("tip") == "bina" else "Vegetation"
         parts.append(
             f"<Placemark><name>{escape(s.get('ad') or tip)}</name>"
-            f"<description>{tip}, ortalama yukseklik {h:g} m</description>"
+            f"<description>{tip}, average height {h:g} m</description>"
             f"<Style><LineStyle><color>{_kml_color(s.get('cizgi_renk'))}</color><width>{float(s.get('cizgi_kalinlik') or 2):g}</width></LineStyle>"
             f"<PolyStyle><color>{_kml_color(s.get('dolgu_renk'), s.get('dolgu_opak', 0.4))}</color><fill>{fill}</fill><outline>1</outline></PolyStyle></Style>"
             f"<Polygon><extrude>1</extrude><altitudeMode>relativeToGround</altitudeMode>"
@@ -116,7 +116,7 @@ def shapes_folder(shapes):
     return "".join(parts)
 
 
-def coverage_kml_multi(link_results, covs, name="Radyolink analizi", extra=""):
+def coverage_kml_multi(link_results, covs, name="Radio link analysis", extra=""):
     parts = [_header(name), extra]
     for item in link_results:
         link, res = item if isinstance(item, tuple) else (item["_link"], item)

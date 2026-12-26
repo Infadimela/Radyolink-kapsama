@@ -16,9 +16,9 @@ DEST = os.path.join(ROOT, "web", "cesium")
 URL = f"https://registry.npmjs.org/cesium/-/cesium-{VERSION}.tgz"
 
 if os.path.exists(os.path.join(DEST, "Cesium.js")) and open(os.path.join(DEST, ".version")).read().strip() == VERSION:
-    print("Cesium", VERSION, "zaten var")
+    print("Cesium", VERSION, "already present")
     sys.exit(0)
-print("Indiriliyor:", URL)
+print("Downloading:", URL)
 data = urllib.request.urlopen(URL, timeout=300).read()
 shutil.rmtree(DEST, ignore_errors=True)
 prefix = "package/Build/Cesium/"
@@ -39,4 +39,4 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
             shutil.copyfileobj(src, dst)
 with open(os.path.join(DEST, ".version"), "w") as f:
     f.write(VERSION)
-print("Tamam:", DEST)
+print("Done:", DEST)
